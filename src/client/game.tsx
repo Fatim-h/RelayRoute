@@ -159,6 +159,32 @@ const RANK_GUIDE: {
   },
 ];
 
+const CHALLENGE_META: Record<
+  string,
+  { badge: string; accent: string; tag: string }
+> = {
+  sequence_lock: {
+    badge: '123',
+    accent: '#38bdf8',
+    tag: 'PATTERN',
+  },
+  signal_path: {
+    badge: '↗',
+    accent: '#4ade80',
+    tag: 'GRID',
+  },
+  pulse_sync: {
+    badge: '◎',
+    accent: '#f472b6',
+    tag: 'TIMING',
+  },
+  code_relay: {
+    badge: '#',
+    accent: '#fb923c',
+    tag: 'LOGIC',
+  },
+};
+
 const DARK_THEMES: Record<ThemeId, ThemePalette> = {
   midnight_subway: {
     bg: '#171b42',
@@ -295,6 +321,325 @@ const LIGHT_THEMES: Record<ThemeId, ThemePalette> = {
   },
 };
 
+function FieldGuideModal({
+  currentRank,
+  onClose,
+}: {
+  currentRank: string;
+  onClose: () => void;
+}) {
+  const { palette, colorMode } = useAppTheme();
+  const isLight = colorMode === 'light';
+  const outlineInk = isLight ? '#1e1b4b' : '#0b0e26';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Relay Route Field Guide"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-[1px]"
+      onClick={onClose}
+    >
+      <div
+        className="pixel-frame flex max-h-[88dvh] w-full max-w-2xl flex-col gap-4 overflow-y-auto p-4 sm:p-5"
+        style={{
+          background: isLight
+            ? 'linear-gradient(180deg, #ffffff 0%, #eef2ff 100%)'
+            : 'linear-gradient(180deg, #252c66 0%, #191e4a 100%)',
+          borderColor: outlineInk,
+          color: palette.text,
+          boxShadow: `6px 6px 0px ${outlineInk}`,
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="flex items-start justify-between gap-3 border-b-2 pb-3"
+          style={{ borderColor: outlineInk }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="border-2 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest"
+                style={{
+                  backgroundColor: palette.accent,
+                  borderColor: outlineInk,
+                  color: '#1e1b4b',
+                }}
+              >
+                FIELD GUIDE
+              </span>
+              <span
+                className="border-2 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
+                style={{
+                  backgroundColor: palette.badgeBg,
+                  borderColor: outlineInk,
+                  color: palette.lineLit,
+                }}
+              >
+                RANK: {currentRank}
+              </span>
+            </div>
+            <h2 className="font-pixel-title pixel-text-shadow text-sm uppercase sm:text-lg">
+              HOW RELAY ROUTE WORKS
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Field Guide"
+            className="pixel-btn flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center text-xs font-black uppercase"
+            style={{
+              backgroundColor: palette.lineLit,
+              borderColor: outlineInk,
+              color: '#ffffff',
+            }}
+          >
+            ✕
+          </button>
+        </div>
+
+        <div
+          className="flex items-center gap-3 border-2 px-3.5 py-3"
+          style={{
+            background: isLight
+              ? 'linear-gradient(90deg, #fef3c7 0%, #fce7f3 100%)'
+              : 'linear-gradient(90deg, #312e81 0%, #4c1d95 100%)',
+            borderColor: outlineInk,
+            boxShadow: `3px 3px 0px ${outlineInk}`,
+          }}
+        >
+          <span
+            aria-hidden="true"
+            className="font-pixel-title flex h-10 w-10 shrink-0 items-center justify-center border-2 text-xs"
+            style={{
+              backgroundColor: palette.accent,
+              borderColor: outlineInk,
+              color: '#1e1b4b',
+            }}
+          >
+            5×5
+          </span>
+          <p className="text-xs font-extrabold leading-relaxed">
+            Teams of <span style={{ color: palette.accent }}>5 runners</span>{' '}
+            relay across{' '}
+            <span style={{ color: palette.accent }}>5 daily stations</span> by
+            clearing mini-games to unlock AITA story clues and crack the verdict
+            together.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              className="font-pixel-title pixel-text-shadow text-[11px] uppercase sm:text-xs"
+              style={{ color: palette.accent }}
+            >
+              STATION CHALLENGES
+            </h3>
+            <span
+              className="text-[10px] font-bold uppercase"
+              style={{ color: palette.muted }}
+            >
+              4 MINI-GAMES
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {CHALLENGE_GUIDE.map((item) => {
+              const meta = CHALLENGE_META[item.id] ?? {
+                badge: '★',
+                accent: palette.accent,
+                tag: 'RELAY',
+              };
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-2 border-2 p-3 transition"
+                  style={{
+                    backgroundColor: palette.elevatedBg,
+                    borderColor: outlineInk,
+                    boxShadow: `3px 3px 0px ${outlineInk}`,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="font-mono flex h-7 w-7 shrink-0 items-center justify-center border-2 text-xs font-black"
+                        style={{
+                          backgroundColor: meta.accent,
+                          borderColor: outlineInk,
+                          color: '#1e1b4b',
+                        }}
+                      >
+                        {meta.badge}
+                      </span>
+                      <span
+                        className="text-xs font-black uppercase tracking-wide"
+                        style={{ color: palette.text }}
+                      >
+                        {item.name}
+                      </span>
+                    </div>
+                    <span
+                      className="border px-1.5 py-0.5 font-mono text-[9px] font-black uppercase"
+                      style={{
+                        backgroundColor: palette.cardBg,
+                        borderColor: outlineInk,
+                        color: meta.accent,
+                      }}
+                    >
+                      {meta.tag}
+                    </span>
+                  </div>
+                  <p
+                    className="text-xs leading-relaxed"
+                    style={{ color: palette.muted }}
+                  >
+                    {item.summary}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              className="font-pixel-title pixel-text-shadow text-[11px] uppercase sm:text-xs"
+              style={{ color: palette.accent }}
+            >
+              RANKS &amp; PERKS
+            </h3>
+            <span
+              className="text-[10px] font-bold uppercase"
+              style={{ color: palette.muted }}
+            >
+              BONUS • GUESSES • COOLDOWN
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            {RANK_GUIDE.map((r, idx) => {
+              const isCurrent =
+                r.title.toLowerCase() === currentRank.trim().toLowerCase();
+              const isTopThree = idx < 3;
+
+              return (
+                <div
+                  key={r.title}
+                  className="flex flex-col gap-2 border-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                  style={{
+                    background: isCurrent
+                      ? isLight
+                        ? 'linear-gradient(90deg, #fef08a 0%, #fbcfe8 100%)'
+                        : 'linear-gradient(90deg, #3b2f6b 0%, #581c87 100%)'
+                      : palette.elevatedBg,
+                    borderColor: isCurrent ? palette.accent : outlineInk,
+                    boxShadow: isCurrent
+                      ? `3px 3px 0px ${palette.accent}`
+                      : `2px 2px 0px ${outlineInk}`,
+                  }}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="font-mono border px-1.5 py-0.5 text-[10px] font-black"
+                      style={{
+                        backgroundColor: isTopThree
+                          ? palette.accent
+                          : palette.cardBg,
+                        borderColor: outlineInk,
+                        color: isTopThree ? '#1e1b4b' : palette.muted,
+                      }}
+                    >
+                      #{idx + 1}
+                    </span>
+                    <span
+                      className="text-xs font-black uppercase tracking-wide"
+                      style={{
+                        color:
+                          isCurrent && isLight ? '#1e1b4b' : palette.text,
+                      }}
+                    >
+                      {r.title}
+                    </span>
+                    <span
+                      className="font-mono text-[10px] font-bold"
+                      style={{
+                        color:
+                          isCurrent && isLight ? '#312e81' : palette.muted,
+                      }}
+                    >
+                      {r.minPoints}+ PTS
+                    </span>
+                    {isCurrent && (
+                      <span
+                        className="border-2 px-1.5 py-0.5 text-[9px] font-black uppercase"
+                        style={{
+                          backgroundColor: palette.lineLit,
+                          borderColor: outlineInk,
+                          color: '#ffffff',
+                        }}
+                      >
+                        ★ YOU
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-black">
+                    <span
+                      className="border px-1.5 py-0.5"
+                      style={{
+                        backgroundColor: palette.cardBg,
+                        borderColor: outlineInk,
+                        color: isCurrent && isLight ? '#b45309' : palette.accent,
+                      }}
+                    >
+                      {r.stationBonus}
+                    </span>
+                    <span
+                      className="border px-1.5 py-0.5"
+                      style={{
+                        backgroundColor: palette.cardBg,
+                        borderColor: outlineInk,
+                        color: palette.text,
+                      }}
+                    >
+                      {r.verdictGuesses} GUESSES
+                    </span>
+                    <span
+                      className="border px-1.5 py-0.5"
+                      style={{
+                        backgroundColor: palette.cardBg,
+                        borderColor: outlineInk,
+                        color: palette.lineLit,
+                      }}
+                    >
+                      {r.cooldown} CD
+                    </span>
+                    <span
+                      className="border px-1.5 py-0.5 uppercase"
+                      style={{
+                        backgroundColor: palette.badgeBg,
+                        borderColor: outlineInk,
+                        color: palette.muted,
+                      }}
+                    >
+                      {r.tier}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface AppThemeContextValue {
   theme: ThemeId;
   colorMode: ColorMode;
@@ -409,167 +754,6 @@ function formatOrdinal(rank: number): string {
     default:
       return `${rank}th`;
   }
-}
-
-function FieldGuideModal({
-  currentRank,
-  onClose,
-}: {
-  currentRank: string;
-  onClose: () => void;
-}) {
-  const { palette, colorMode } = useAppTheme();
-  const isLight = colorMode === 'light';
-  const outlineInk = isLight ? '#1e1b4b' : '#0b0e26';
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Relay Route Field Guide"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3"
-      onClick={onClose}
-    >
-      <div
-        className="pixel-frame flex max-h-[88dvh] w-full max-w-2xl flex-col gap-4 overflow-y-auto p-4 sm:p-5"
-        style={{
-          backgroundColor: palette.cardBg,
-          borderColor: outlineInk,
-          color: palette.text,
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div
-              className="text-[10px] font-black uppercase tracking-widest"
-              style={{ color: palette.accent }}
-            >
-              FIELD GUIDE • CURRENT RANK: {currentRank}
-            </div>
-            <h2 className="font-pixel-title pixel-text-shadow mt-0.5 text-sm uppercase sm:text-base">
-              HOW RELAY ROUTE WORKS
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="pixel-btn min-h-8 cursor-pointer px-2.5 py-1 text-[10px] font-bold uppercase"
-            style={{
-              backgroundColor: palette.elevatedBg,
-              borderColor: outlineInk,
-              color: palette.text,
-            }}
-          >
-            ✕
-          </button>
-        </div>
-
-        <p
-          className="border-2 px-3 py-2.5 text-xs font-bold leading-relaxed"
-          style={{
-            backgroundColor: palette.elevatedBg,
-            borderColor: outlineInk,
-          }}
-        >
-          Teams of 5 relay across 5 daily stations by clearing mini-games to
-          unlock AITA story clues and crack the verdict together.
-        </p>
-
-        <div className="flex flex-col gap-2">
-          <h3
-            className="font-pixel-title pixel-text-shadow text-[11px] uppercase"
-            style={{ color: palette.accent }}
-          >
-            STATION CHALLENGES
-          </h3>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {CHALLENGE_GUIDE.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-col gap-1 border-2 p-2.5"
-                style={{
-                  backgroundColor: palette.elevatedBg,
-                  borderColor: outlineInk,
-                }}
-              >
-                <span
-                  className="text-xs font-black uppercase"
-                  style={{ color: palette.accent }}
-                >
-                  {item.name}
-                </span>
-                <span className="text-xs" style={{ color: palette.muted }}>
-                  {item.summary}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <h3
-            className="font-pixel-title pixel-text-shadow text-[11px] uppercase"
-            style={{ color: palette.accent }}
-          >
-            RANKS &amp; PERKS
-          </h3>
-          <div className="flex flex-col gap-1.5">
-            {RANK_GUIDE.map((r) => {
-              const isCurrent =
-                r.title.toLowerCase() === currentRank.trim().toLowerCase();
-              return (
-                <div
-                  key={r.title}
-                  className="flex flex-wrap items-center justify-between gap-2 border-2 px-3 py-2 text-xs"
-                  style={{
-                    backgroundColor: isCurrent
-                      ? palette.badgeBg
-                      : palette.elevatedBg,
-                    borderColor: isCurrent ? palette.accent : outlineInk,
-                  }}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="font-black uppercase">{r.title}</span>
-                    <span
-                      className="font-mono text-[10px] font-bold"
-                      style={{ color: palette.muted }}
-                    >
-                      ({r.minPoints}+ PTS)
-                    </span>
-                    {isCurrent && (
-                      <span
-                        className="border px-1.5 py-0.5 text-[9px] font-black uppercase"
-                        style={{
-                          backgroundColor: palette.accent,
-                          borderColor: outlineInk,
-                          color: '#1e1b4b',
-                        }}
-                      >
-                        YOU
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold"
-                    style={{ color: palette.accent }}
-                  >
-                    <span>{r.stationBonus}</span>
-                    <span>•</span>
-                    <span>{r.verdictGuesses} GUESSES</span>
-                    <span>•</span>
-                    <span>{r.cooldown} CD</span>
-                    <span>•</span>
-                    <span>{r.tier}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 function PixelRunnerAvatar({
@@ -1913,7 +2097,7 @@ function GameShell() {
       className="pixel-world mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-3 p-3 sm:gap-4 sm:p-5 lg:p-6"
       style={{ backgroundColor: palette.bg, color: palette.text }}
     >
-      <header
+     <header
         className="pixel-frame flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4"
         style={{
           backgroundColor: palette.cardBg,
@@ -1991,20 +2175,7 @@ function GameShell() {
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setOptionsOpen((prev) => !prev)}
-            className="pixel-btn min-h-9 cursor-pointer px-2.5 py-1 text-[10px] font-bold uppercase sm:text-xs"
-            style={{
-              backgroundColor: optionsOpen ? palette.lineLit : palette.elevatedBg,
-              borderColor: outlineInk,
-              color: optionsOpen ? '#ffffff' : palette.text,
-            }}
-          >
-            ⚙ OPTIONS
-          </button>
-
-          <button
+          {/* <button
             type="button"
             disabled={resettingToday}
             onClick={() => void handleResetTodayForTest()}
@@ -2016,7 +2187,7 @@ function GameShell() {
             }}
           >
             {resettingToday ? '↻ RESETTING' : '↻ RESET'}
-          </button>
+          </button> */}
 
           <button
             type="button"
@@ -2032,7 +2203,7 @@ function GameShell() {
           </button>
 
           <div
-            className="border-2 px-2.5 py-1 text-right"
+            className="hidden border-2 px-2.5 py-1 text-right sm:block"
             style={{
               backgroundColor: palette.elevatedBg,
               borderColor: outlineInk,
