@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+:root {
+  --font-pixel-body: 'Silkscreen', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-pixel-title: 'Press Start 2P', 'Silkscreen', monospace;
+}
+
+* {
+  box-sizing: border-box;
+  image-rendering: pixelated;
+}
+
+html,
+body,
+#root {
+  font-family: var(--font-pixel-body);
+  letter-spacing: 0.02em;
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Global pixel-grid overlay + sharp corners across all screens & subcomponents */
+.pixel-world {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.pixel-world * {
+  border-radius: 2px !important;
+}
+
+.font-pixel-title {
+  font-family: var(--font-pixel-title);
+  line-height: 1.45;
+}
+
+/* Stepped pixel dialogue & card frame */
+.pixel-frame {
+  border-width: 3px !important;
+  border-style: solid !important;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.16),
+    4px 4px 0px #0b0e26;
+}
+
+/* Tactile 8-bit pressable button */
+.pixel-btn {
+  border-width: 3px !important;
+  border-style: solid !important;
+  box-shadow:
+    inset -2px -2px 0px rgba(0, 0, 0, 0.32),
+    inset 2px 2px 0px rgba(255, 255, 255, 0.28),
+    3px 3px 0px #0b0e26;
+  transition: transform 80ms steps(2), box-shadow 80ms steps(2);
+}
+
+.pixel-btn:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.pixel-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow:
+    inset 2px 2px 0px rgba(0, 0, 0, 0.35),
+    1px 1px 0px #0b0e26;
+}
+
+/* Pixel-stepped signpost sway animation */
+@keyframes signpost-sway {
+  0%, 100% {
+    transform: rotate(-3deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(3deg) translateY(-2px);
+  }
+}
+
+.animate-signpost-sway {
+  animation: signpost-sway 2.8s steps(4, end) infinite;
+  transform-origin: right center;
+}
+
+.animate-signpost-sway:hover {
+  animation-play-state: paused;
+}
+
+.pixel-text-shadow {
+  text-shadow: 2px 2px 0px #0b0e26;
+}
+
+/* Pixelize SVG paths & strokes inside TransitMap and MiniGameModal */
+svg {
+  shape-rendering: crispEdges;
+}
+
+.pixel-world .rounded-station-track {
+  border-radius: 12px !important;
+}
+
+.pixel-world .rounded-station-tile {
+  border-radius: 7px !important;
+}
