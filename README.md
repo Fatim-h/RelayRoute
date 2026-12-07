@@ -1,3 +1,6 @@
+Game Link: Reddit[https://www.reddit.com/r/relayroute_public/s/ujBA8CzV9G]
+Demo Link: Youtube[https://youtu.be/clKwwcYXrus]
+
 # Relay Route
 
 A team-based daily relay and deduction game built for Reddit with **Devvit**, **React**, **TypeScript**, **Tailwind CSS**, and **Redis**. Crews of up to 5 runners advance across 5 daily stations by clearing mini-games, unlocking clues for a daily AITA case, and submitting their verdict together.
