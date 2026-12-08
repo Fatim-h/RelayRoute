@@ -5,11 +5,23 @@ export interface ResolvedRunner {
   isGuest: boolean;
 }
 
+const GUEST_PREFIX = 'Guest_';
+const GUEST_BODY_REGEX = /^[A-Za-z0-9_-]{3,24}$/;
+
 function sanitizeGuestId(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
-  const cleaned = raw.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20);
-  if (!cleaned) return null;
-  return cleaned.startsWith('Guest_') ? cleaned : `Guest_${cleaned}`;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const withoutPrefix = /^guest_/i.test(trimmed)
+    ? trimmed.slice(6)
+    : trimmed;
+  const cleanedBody = withoutPrefix
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .slice(0, 24);
+
+  if (!GUEST_BODY_REGEX.test(cleanedBody)) return null;
+  return `${GUEST_PREFIX}${cleanedBody}`;
 }
 
 export async function resolveRunnerIdentity(
@@ -39,9 +51,10 @@ export async function resolveRunnerIdentity(
     };
   }
 
-  const fallbackNum = Math.floor(1000 + Math.random() * 9000);
+  // Deterministic fallback when no valid header is provided so repeat calls
+  // without a header don't jump across random guest identities.
   return {
-    username: `Guest_${fallbackNum}`,
+    username: 'Guest_0000',
     isGuest: true,
   };
 }

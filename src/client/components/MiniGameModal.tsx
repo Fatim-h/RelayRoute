@@ -5,6 +5,7 @@ import type {
   LegSubmitResponse,
 } from '../../shared/api';
 import { useAppTheme } from '../game';
+import { withGuestHeaders } from '../guestIdentityHelper';
 
 interface MiniGameModalProps {
   leg: LegStartResponse;
@@ -33,6 +34,7 @@ export function MiniGameModal({ leg, onClose, onSolved }: MiniGameModalProps) {
   const [cursorPos, setCursorPos] = useState(0);
   const [pulseHits, setPulseHits] = useState<number[]>([]);
   const dirRef = useRef<1 | -1>(1);
+  const cursorRef = useRef(0);
 
   // code_relay state
   const [codeDigits, setCodeDigits] = useState<number[]>([]);
@@ -48,40 +50,38 @@ export function MiniGameModal({ leg, onClose, onSolved }: MiniGameModalProps) {
     setFeedback(null);
   }, [leg]);
 
-const cursorRef = useRef(0);
+  useEffect(() => {
+    if (challenge.kind !== 'pulse_sync') return;
+    cursorRef.current = 0;
+    dirRef.current = 1;
+    setCursorPos(0);
+    setPulseHits([]);
 
-useEffect(() => {
-  if (challenge.kind !== 'pulse_sync') return;
-  cursorRef.current = 0;
-  dirRef.current = 1;
-  setCursorPos(0);
-  setPulseHits([]);
+    let rafId = 0;
+    let lastTime = performance.now();
+    const speedPerSec = 0.72; // smooth full sweep in ~1.4s
 
-  let rafId = 0;
-  let lastTime = performance.now();
-  const speedPerSec = 0.72; // smooth full sweep in ~1.4s
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
 
-  const tick = (now: number) => {
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
-    lastTime = now;
+      let next = cursorRef.current + dirRef.current * speedPerSec * dt;
+      if (next >= 1) {
+        next = 1;
+        dirRef.current = -1;
+      } else if (next <= 0) {
+        next = 0;
+        dirRef.current = 1;
+      }
 
-    let next = cursorRef.current + dirRef.current * speedPerSec * dt;
-    if (next >= 1) {
-      next = 1;
-      dirRef.current = -1;
-    } else if (next <= 0) {
-      next = 0;
-      dirRef.current = 1;
-    }
+      cursorRef.current = next;
+      setCursorPos(next);
+      rafId = window.requestAnimationFrame(tick);
+    };
 
-    cursorRef.current = next;
-    setCursorPos(next);
     rafId = window.requestAnimationFrame(tick);
-  };
-
-  rafId = window.requestAnimationFrame(tick);
-  return () => window.cancelAnimationFrame(rafId);
-}, [challenge]);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [challenge.kind, leg.legToken]);
 
   const submitPayload = useCallback(
     async (body: Record<string, unknown>) => {
@@ -90,7 +90,7 @@ useEffect(() => {
       try {
         const res = await fetch('/api/leg/submit', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: withGuestHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ nodeIndex: leg.nodeIndex, ...body }),
         });
         const data = (await res.json()) as LegSubmitResponse;
@@ -305,83 +305,86 @@ useEffect(() => {
         )}
 
         {challenge.kind === 'pulse_sync' && (
-  <div className="flex flex-col gap-3">
-    <p className="text-xs" style={{ color: palette.muted }}>
-      Hit PULSE {challenge.targetHits} time(s) while the marker is inside the
-      green zone ({Math.round(challenge.windowStart * 100)}%–
-      {Math.round(challenge.windowEnd * 100)}%).
-    </p>
+          <div className="flex flex-col gap-3">
+            <p className="text-xs" style={{ color: palette.muted }}>
+              Hit PULSE {challenge.targetHits} time(s) while the marker is
+              inside the green zone ({Math.round(challenge.windowStart * 100)}%–
+              {Math.round(challenge.windowEnd * 100)}%).
+            </p>
 
-    <div
-      className="relative h-9 w-full overflow-hidden border-2"
-      style={{
-        backgroundColor: palette.elevatedBg,
-        borderColor: outlineInk,
-      }}
-    >
-      <div
-        className="absolute top-0 bottom-0"
-        style={{
-          left: `${challenge.windowStart * 100}%`,
-          width: `${Math.max(0.05, challenge.windowEnd - challenge.windowStart) * 100}%`,
-          backgroundColor: 'rgba(74, 222, 128, 0.45)',
-          borderLeft: `2px solid ${outlineInk}`,
-          borderRight: `2px solid ${outlineInk}`,
-        }}
-      />
-      <div
-        className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2"
-        style={{
-          left: `${cursorPos * 100}%`,
-          backgroundColor: palette.lineLit,
-        }}
-      />
-    </div>
+            <div
+              className="relative h-9 w-full overflow-hidden border-2"
+              style={{
+                backgroundColor: palette.elevatedBg,
+                borderColor: outlineInk,
+              }}
+            >
+              <div
+                className="absolute top-0 bottom-0"
+                style={{
+                  left: `${challenge.windowStart * 100}%`,
+                  width: `${Math.max(0.05, challenge.windowEnd - challenge.windowStart) * 100}%`,
+                  backgroundColor: 'rgba(74, 222, 128, 0.45)',
+                  borderLeft: `2px solid ${outlineInk}`,
+                  borderRight: `2px solid ${outlineInk}`,
+                }}
+              />
+              <div
+                className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2"
+                style={{
+                  left: `${cursorPos * 100}%`,
+                  backgroundColor: palette.lineLit,
+                }}
+              />
+            </div>
 
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-xs font-bold">
-        Hits: {pulseHits.length} / {challenge.targetHits}
-      </span>
-      <div className="flex items-center gap-2">
-        {pulseHits.length > 0 && (
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => setPulseHits([])}
-            className="pixel-btn min-h-9 cursor-pointer px-2.5 py-1 text-[10px] font-bold uppercase"
-            style={{
-              backgroundColor: palette.elevatedBg,
-              borderColor: outlineInk,
-              color: palette.muted,
-            }}
-          >
-            Reset Hits
-          </button>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold">
+                Hits: {pulseHits.length} / {challenge.targetHits}
+              </span>
+              <div className="flex items-center gap-2">
+                {pulseHits.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setPulseHits([])}
+                    className="pixel-btn min-h-9 cursor-pointer px-2.5 py-1 text-[10px] font-bold uppercase"
+                    style={{
+                      backgroundColor: palette.elevatedBg,
+                      borderColor: outlineInk,
+                      color: palette.muted,
+                    }}
+                  >
+                    Reset Hits
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={
+                    submitting || pulseHits.length >= challenge.targetHits
+                  }
+                  onClick={() => {
+                    const hitVal = Number(cursorRef.current.toFixed(3));
+                    const next = [...pulseHits, hitVal];
+                    setPulseHits(next);
+                    if (next.length >= challenge.targetHits) {
+                      void submitPayload({ pulseHits: next });
+                    }
+                  }}
+                  className="pixel-btn min-h-10 cursor-pointer px-4 py-1.5 text-xs font-black uppercase disabled:opacity-50"
+                  style={{
+                    backgroundColor: palette.accent,
+                    borderColor: outlineInk,
+                    color: '#1e1b4b',
+                  }}
+                >
+                  ⚡ PULSE
+                </button>
+              </div>
+            </div>
+          </div>
         )}
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => {
-            const hitVal = Number(cursorRef.current.toFixed(3));
-            const next = [...pulseHits, hitVal];
-            setPulseHits(next);
-            if (next.length >= challenge.targetHits) {
-              void submitPayload({ pulseHits: next });
-            }
-          }}
-          className="pixel-btn min-h-10 cursor-pointer px-4 py-1.5 text-xs font-black uppercase"
-          style={{
-            backgroundColor: palette.accent,
-            borderColor: outlineInk,
-            color: '#1e1b4b',
-          }}
-        >
-          ⚡ PULSE
-        </button>
-      </div>
-    </div>
-  </div>
-)}
+
         {challenge.kind === 'code_relay' && (
           <div className="flex flex-col gap-3">
             <p className="text-xs" style={{ color: palette.muted }}>
