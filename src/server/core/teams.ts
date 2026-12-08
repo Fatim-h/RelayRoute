@@ -12,6 +12,10 @@ const ACTIVE_LEG_TTL_SECONDS = 120;
 export const BATON_FALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
 const PUBLIC_TEAMS_KEY = 'teams:public';
 
+function normalizeRunnerId(raw: string): string {
+  return raw.trim();
+}
+
 function resolveTeamRouteScope(teamId: string): string {
   return `team:${teamId}`;
 }
@@ -57,10 +61,11 @@ function userTeamLegKey(date: string, username: string) {
 }
 
 export async function resetUserLegProgressOnLeave(
-  username: string,
+  rawUsername: string,
   now = new Date(),
   previousTeamId?: string | null
 ): Promise<void> {
+  const username = normalizeRunnerId(rawUsername);
   const dateStr = getUtcDateString(now);
   const soloScope = resolveSoloRouteScope(username);
   const ops: Promise<unknown>[] = [
@@ -75,10 +80,11 @@ export async function resetUserLegProgressOnLeave(
 }
 
 export async function syncUserAcrossTeamLeg(
-  username: string,
+  rawUsername: string,
   teamId: string,
   now = new Date()
 ): Promise<number> {
+  const username = normalizeRunnerId(rawUsername);
   const dateStr = getUtcDateString(now);
   const frontier = await getTeamFrontier(dateStr, teamId);
   await redis.set(userTeamLegKey(dateStr, username), String(frontier));
@@ -102,12 +108,14 @@ function resolveOrderedUsernames(
   memberUsernames: string[],
   customOrder?: string[]
 ): string[] {
-  const cleanedMembers = memberUsernames.map((u) => u.trim()).filter(Boolean);
+  const cleanedMembers = memberUsernames
+    .map((u) => normalizeRunnerId(u))
+    .filter(Boolean);
   const memberSet = new Set(cleanedMembers);
   const ordered: string[] = [];
 
   for (const u of customOrder ?? []) {
-    const trimmed = u.trim();
+    const trimmed = normalizeRunnerId(u);
     if (trimmed && memberSet.has(trimmed) && !ordered.includes(trimmed)) {
       ordered.push(trimmed);
     }
@@ -194,6 +202,22 @@ async function getOrInitFrontierSinceMs(
   return nowMs;
 }
 
+export async function triggerRepeatedFailureFallback(
+  teamId: string,
+  frontier: number,
+  now = new Date()
+): Promise<boolean> {
+  const nowMs = now.getTime();
+  const dateStr = getUtcDateString(now);
+  await redis.del(teamActiveLegKey(dateStr, teamId));
+  await redis.hSet(teamFrontierWindowKey(dateStr, teamId), {
+    nodeIndex: String(frontier),
+    sinceMs: String(nowMs - BATON_FALLBACK_TIMEOUT_MS),
+  });
+  await redis.expire(teamFrontierWindowKey(dateStr, teamId), 60 * 60 * 36);
+  return true;
+}
+
 export async function getActiveTeamLeg(
   dateStr: string,
   teamId: string,
@@ -218,10 +242,11 @@ export async function getActiveTeamLeg(
 }
 
 export async function claimTeamLegLock(
-  username: string,
+  rawUsername: string,
   nodeIndex: number,
   now = new Date()
 ): Promise<TeamInfo> {
+  const username = normalizeRunnerId(rawUsername);
   const nowMs = now.getTime();
   const dateStr = getUtcDateString(now);
   const team = await requireTeamForUser(username, now);
@@ -283,9 +308,10 @@ export async function claimTeamLegLock(
 }
 
 export async function releaseTeamLegLock(
-  username: string,
+  rawUsername: string,
   now = new Date()
 ): Promise<void> {
+  const username = normalizeRunnerId(rawUsername);
   const dateStr = getUtcDateString(now);
   const teamId = await redis.get(userTeamKey(username));
   if (!teamId) return;
@@ -297,10 +323,11 @@ export async function releaseTeamLegLock(
 }
 
 export async function recordTeamLegCompletion(
-  username: string,
+  rawUsername: string,
   nodeIndex: number,
   now = new Date()
 ): Promise<void> {
+  const username = normalizeRunnerId(rawUsername);
   const nowMs = now.getTime();
   const dateStr = getUtcDateString(now);
   const teamId = await redis.get(userTeamKey(username));
@@ -328,10 +355,11 @@ export async function recordTeamLegCompletion(
 }
 
 export async function setTeamOrder(
-  username: string,
+  rawUsername: string,
   orderedUsernames: string[],
   now = new Date()
 ): Promise<TeamResponse> {
+  const username = normalizeRunnerId(rawUsername);
   const teamId = await redis.get(userTeamKey(username));
   if (!teamId) {
     throw new Error('You are not in a team.');
@@ -350,9 +378,10 @@ export async function setTeamOrder(
 }
 
 export async function getTeamForUser(
-  username: string,
+  rawUsername: string,
   now = new Date()
 ): Promise<TeamInfo | null> {
+  const username = normalizeRunnerId(rawUsername);
   const nowMs = now.getTime();
   const dateStr = getUtcDateString(now);
   const teamId = await redis.get(userTeamKey(username));
@@ -434,9 +463,10 @@ export async function getTeamForUser(
 }
 
 export async function requireTeamForUser(
-  username: string,
+  rawUsername: string,
   now = new Date()
 ): Promise<TeamInfo> {
+  const username = normalizeRunnerId(rawUsername);
   const team = await getTeamForUser(username, now);
   if (!team) {
     throw new Error(
@@ -447,11 +477,12 @@ export async function requireTeamForUser(
 }
 
 export async function createTeamForUser(
-  username: string,
+  rawUsername: string,
   rawName: string,
   isPublic = true,
   now = new Date()
 ): Promise<TeamResponse> {
+  const username = normalizeRunnerId(rawUsername);
   const dateStr = getUtcDateString(now);
   const existingTeamId = await redis.get(userTeamKey(username));
   if (existingTeamId) {
@@ -494,10 +525,11 @@ export async function createTeamForUser(
 }
 
 export async function joinTeamForUser(
-  username: string,
+  rawUsername: string,
   rawTeamId: string,
   now = new Date()
 ): Promise<{ team: TeamInfo; message: string }> {
+  const username = normalizeRunnerId(rawUsername);
   const existingTeamId = await redis.get(userTeamKey(username));
   if (existingTeamId) {
     throw new Error(
@@ -544,10 +576,11 @@ export async function joinTeamForUser(
 }
 
 export async function setTeamVisibility(
-  username: string,
+  rawUsername: string,
   isPublic: boolean,
   now = new Date()
 ): Promise<TeamResponse> {
+  const username = normalizeRunnerId(rawUsername);
   const teamId = await redis.get(userTeamKey(username));
   if (!teamId) {
     throw new Error('You are not in a team.');
@@ -613,8 +646,8 @@ export async function kickTeamMember(
   now = new Date()
 ): Promise<TeamResponse> {
   const dateStr = getUtcDateString(now);
-  const cleanActor = actorUsername.trim();
-  const cleanTarget = targetUsername.trim();
+  const cleanActor = normalizeRunnerId(actorUsername);
+  const cleanTarget = normalizeRunnerId(targetUsername);
 
   if (!cleanActor) {
     throw new Error('Missing runner identity.');
@@ -670,9 +703,10 @@ export async function kickTeamMember(
 }
 
 export async function leaveTeamForUser(
-  username: string,
+  rawUsername: string,
   now = new Date()
 ): Promise<TeamResponse> {
+  const username = normalizeRunnerId(rawUsername);
   const dateStr = getUtcDateString(now);
   const teamId = await redis.get(userTeamKey(username));
   if (!teamId) {

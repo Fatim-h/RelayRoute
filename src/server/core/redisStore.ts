@@ -26,10 +26,15 @@ import {
   STATION_POINTS,
   TOTAL_STATIONS,
 } from './routeEngine';
-import { getTeamForUser, getTeamFrontier } from './teams';
+import {
+  getTeamForUser,
+  getTeamFrontier,
+  triggerRepeatedFailureFallback,
+} from './teams';
 
 const MIN_COOLDOWN_SECONDS = 3;
 const MAX_COOLDOWN_SECONDS = 30;
+const REPEATED_FAILURE_FALLBACK_THRESHOLD = 4;
 const AITA_OPTIONS: AitaVerdictOption[] = ['You are the A', 'You are not the A'];
 
 const STATION_MINIGAME_POOL: MiniGameId[] = [
@@ -40,6 +45,10 @@ const STATION_MINIGAME_POOL: MiniGameId[] = [
 ];
 
 export { TOTAL_STATIONS } from './routeEngine';
+
+function normalizeRunnerId(raw: string): string {
+  return raw.trim();
+}
 
 function resolveStationMiniGame(
   planMiniGames: MiniGameId[] | undefined,
@@ -85,6 +94,10 @@ function nodeKey(date: string, scopeId: string, k: number) {
 
 function runnersKey(date: string, scopeId: string, k: number) {
   return `route:${date}:${scopeId}:node:${k}:runners`;
+}
+
+function stationFailsKey(date: string, scopeId: string, k: number) {
+  return `route:${date}:${scopeId}:node:${k}:fails`;
 }
 
 function playersKey(date: string, scopeId: string) {
@@ -167,9 +180,10 @@ export async function ensureRouteInitialized(
 }
 
 export async function buildRouteTodayResponse(
-  username: string,
+  rawUsername: string,
   now = new Date()
 ): Promise<RouteTodayResponse> {
+  const username = normalizeRunnerId(rawUsername);
   const nowMs = now.getTime();
   const dateStr = getUtcDateString(now);
   const rawTeam = await getTeamForUser(username, now);
@@ -305,10 +319,11 @@ export async function buildRouteTodayResponse(
 }
 
 export async function startLegForUser(
-  username: string,
+  rawUsername: string,
   requestedNodeIndex: number,
   now = new Date()
 ): Promise<LegStartResponse> {
+  const username = normalizeRunnerId(rawUsername);
   const nowMs = now.getTime();
   const dateStr = getUtcDateString(now);
   const [userHash, team] = await Promise.all([
@@ -416,7 +431,7 @@ export async function startLegForUser(
     );
   }
 
-  const startedAt = Number(existingInst.startedAt || '0') || nowMs;
+  const startedAt = nowMs;
   const seed =
     ((plan.routeNumber * 97 + frontier * 31 + (nowMs % 10000)) % 9000) + 1000;
 
@@ -445,10 +460,11 @@ export async function startLegForUser(
 }
 
 export async function submitLegForUser(
-  username: string,
+  rawUsername: string,
   payload: LegSubmissionPayload & { nodeIndex: number },
   now = new Date()
 ): Promise<LegSubmitResponse> {
+  const username = normalizeRunnerId(rawUsername);
   const nowMs = now.getTime();
   const dateStr = getUtcDateString(now);
   const [userHash, team] = await Promise.all([
@@ -550,6 +566,10 @@ export async function submitLegForUser(
       simpler = true;
     }
 
+    const fKey = stationFailsKey(dateStr, scopeId, frontier);
+    const totalStationFails = await redis.incrBy(fKey, 1);
+    await redis.expire(fKey, 60 * 60 * 36);
+
     const nextFullChallenge = generateServerChallenge(
       dateStr,
       frontier,
@@ -558,6 +578,22 @@ export async function submitLegForUser(
       simpler,
       skillProfile
     );
+
+    let fallbackTriggered = false;
+    if (
+      team &&
+      team.members.length > 1 &&
+      totalStationFails >= REPEATED_FAILURE_FALLBACK_THRESHOLD
+    ) {
+      fallbackTriggered = await triggerRepeatedFailureFallback(
+        team.teamId,
+        frontier,
+        now
+      );
+      if (fallbackTriggered) {
+        await redis.del(fKey);
+      }
+    }
 
     await redis.hSet(iKey, {
       wrongCount: String(wrongCount),
@@ -569,17 +605,20 @@ export async function submitLegForUser(
     return {
       status: 'ok',
       correct: false,
-      message: simpler
-        ? 'Not quite — switched to the simpler version.'
-        : wrongCount >= 3
-          ? 'Not quite — simpler version available.'
-          : 'Not quite — try again!',
+      message: fallbackTriggered
+        ? `Repeated misses on Station ${frontier} — opened baton fallback for teammates!`
+        : simpler
+          ? 'Not quite — switched to the simpler version.'
+          : wrongCount >= 3
+            ? 'Not quite — simpler version available.'
+            : 'Not quite — try again!',
       nodeLit: false,
       pointsAwarded: 0,
       newChallenge: sanitizeChallengeForClient(nextFullChallenge),
     };
   }
 
+  await redis.del(stationFailsKey(dateStr, scopeId, frontier));
   await redis.zAdd(runnersKey(dateStr, scopeId, frontier), {
     member: username,
     score: nowMs,
@@ -707,9 +746,10 @@ export async function submitLegForUser(
 }
 
 export async function resetTodayScoringForTesting(
-  username: string,
+  rawUsername: string,
   now = new Date()
 ): Promise<{ date: string; reset: boolean }> {
+  const username = normalizeRunnerId(rawUsername);
   const dateStr = getUtcDateString(now);
   const team = await getTeamForUser(username, now);
   const scopeId = resolveRouteScope(username, team);
@@ -726,6 +766,7 @@ export async function resetTodayScoringForTesting(
     keysToDelete.push(
       nodeKey(dateStr, scopeId, k),
       runnersKey(dateStr, scopeId, k),
+      stationFailsKey(dateStr, scopeId, k),
       instKey(dateStr, scopeId, k, username)
     );
   }
