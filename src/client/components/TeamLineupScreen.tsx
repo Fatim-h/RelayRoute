@@ -204,7 +204,7 @@ export function TeamLineupScreen({
   const [draftOrder, setDraftOrder] = useState<string[]>([]);
   const [isOrderDirty, setIsOrderDirty] = useState(false);
   const [submitting, setSubmitting] = useState<
-    'create' | 'join' | 'leave' | 'visibility' | 'order' | 'seed' | null
+    'create' | 'join' | 'leave' | 'visibility' | 'order' | 'kick' | 'seed' | null
   >(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -468,6 +468,40 @@ export function TeamLineupScreen({
       setSubmitting(null);
     }
   }, [team, submitting, isPublicTeam, fetchPublicTeams, onTeamUpdated]);
+
+  const handleKickMember = useCallback(
+    async (targetUsername: string) => {
+      if (!team || !targetUsername || submitting !== null) return;
+      setSubmitting('kick');
+      setErrorMsg(null);
+      setStatusMsg(null);
+      try {
+        const res = await fetch('/api/team/kick', {
+          method: 'POST',
+          headers: withGuestHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ targetUsername }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status === 'error') {
+          throw new Error(data.message || 'Could not kick member.');
+        }
+        if (data.team) {
+          setTeam(data.team as TeamInfo);
+        }
+        setIsOrderDirty(false);
+        setStatusMsg(data.message || `Removed u/${targetUsername} from crew.`);
+        await Promise.all([fetchLatestTeam(), fetchPublicTeams()]);
+        await onTeamUpdated?.();
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Could not kick member.'
+        );
+      } finally {
+        setSubmitting(null);
+      }
+    },
+    [team, submitting, fetchLatestTeam, fetchPublicTeams, onTeamUpdated]
+  );
 
   const handleLeaveTeam = useCallback(async () => {
     setSubmitting('leave');
@@ -981,6 +1015,8 @@ export function TeamLineupScreen({
                 team.assignedRunnerForFrontier === member.username;
               const isRunningNow =
                 team.activeLeg?.username === member.username;
+              const canKickMember =
+                team.createdBy === route.me.username && !isCurrentUser;
 
               return (
                 <div
@@ -1082,6 +1118,22 @@ export function TeamLineupScreen({
                           >
                             YOU
                           </span>
+                        )}
+                        {canKickMember && (
+                          <button
+                            type="button"
+                            disabled={submitting !== null}
+                            onClick={() => void handleKickMember(member.username)}
+                            aria-label={`Kick u/${member.username} from crew`}
+                            className="cursor-pointer border px-1 py-0.5 text-[8px] font-black uppercase disabled:opacity-40"
+                            style={{
+                              backgroundColor: isLight ? '#ffe4e6' : '#4c0519',
+                              borderColor: outlineInk,
+                              color: isLight ? '#be123c' : '#fda4af',
+                            }}
+                          >
+                            {submitting === 'kick' ? '...' : 'KICK'}
+                          </button>
                         )}
                       </div>
                     </div>

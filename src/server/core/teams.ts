@@ -493,47 +493,6 @@ export async function createTeamForUser(
   };
 }
 
-export async function leaveTeamForUser(
-  username: string,
-  now = new Date()
-): Promise<TeamResponse> {
-  const dateStr = getUtcDateString(now);
-  const teamId = await redis.get(userTeamKey(username));
-  if (!teamId) {
-    await resetUserLegProgressOnLeave(username, now, null);
-    return {
-      team: null,
-      message: 'You are not in a team. Leg progress reset.',
-    };
-  }
-
-  await releaseTeamLegLock(username, now);
-  await redis.zRem(teamMembersKey(teamId), [username]);
-  await redis.del(userTeamKey(username));
-  await resetUserLegProgressOnLeave(username, now, teamId);
-
-  const remaining = await redis.zCard(teamMembersKey(teamId));
-  if (remaining === 0) {
-    await redis.del(teamMetaKey(teamId));
-    await redis.del(teamMembersKey(teamId));
-    await redis.del(teamOrderKey(teamId));
-    await redis.del(teamFrontierKey(dateStr, teamId));
-    await redis.del(teamActiveLegKey(dateStr, teamId));
-    await redis.del(teamLegCompletionsKey(dateStr, teamId));
-    await redis.del(teamFrontierWindowKey(dateStr, teamId));
-    await redis.zRem(PUBLIC_TEAMS_KEY, [teamId]);
-  } else {
-    const meta = await redis.hGetAll(teamMetaKey(teamId));
-    const isPublic = meta.isPublic !== '0';
-    await syncPublicTeamIndex(teamId, isPublic, remaining);
-  }
-
-  return {
-    team: null,
-    message: 'Left your team and reset leg progress.',
-  };
-}
-
 export async function joinTeamForUser(
   username: string,
   rawTeamId: string,
@@ -646,4 +605,120 @@ export async function listPublicTeams(
   }
 
   return results;
+}
+
+export async function kickTeamMember(
+  actorUsername: string,
+  targetUsername: string,
+  now = new Date()
+): Promise<TeamResponse> {
+  const dateStr = getUtcDateString(now);
+  const cleanActor = actorUsername.trim();
+  const cleanTarget = targetUsername.trim();
+
+  if (!cleanActor) {
+    throw new Error('Missing runner identity.');
+  }
+  if (!cleanTarget) {
+    throw new Error('Choose a teammate to kick.');
+  }
+  if (cleanActor === cleanTarget) {
+    throw new Error('Use Leave instead of kicking yourself.');
+  }
+
+  const teamId = await redis.get(userTeamKey(cleanActor));
+  if (!teamId) {
+    throw new Error('You are not in a team.');
+  }
+
+  const meta = await redis.hGetAll(teamMetaKey(teamId));
+  if (!meta || !meta.name) {
+    throw new Error('Team not found.');
+  }
+  if (meta.createdBy && meta.createdBy !== cleanActor) {
+    throw new Error(`Only crew lead u/${meta.createdBy} can kick members.`);
+  }
+
+  const targetTeamId = await redis.get(userTeamKey(cleanTarget));
+  if (targetTeamId !== teamId) {
+    throw new Error(`u/${cleanTarget} is not in your crew.`);
+  }
+
+  const activeLock = await getActiveTeamLeg(dateStr, teamId, now.getTime());
+  if (activeLock?.username === cleanTarget) {
+    await redis.del(teamActiveLegKey(dateStr, teamId));
+  }
+
+  await redis.zRem(teamMembersKey(teamId), [cleanTarget]);
+  await redis.del(userTeamKey(cleanTarget));
+  await resetUserLegProgressOnLeave(cleanTarget, now, teamId);
+
+  const memberEntries = await redis.zRange(teamMembersKey(teamId), 0, -1);
+  const remainingNames = memberEntries.map((e) => e.member);
+  const storedOrder = await getStoredTeamOrder(teamId);
+  const nextOrder = resolveOrderedUsernames(remainingNames, storedOrder);
+  await redis.set(teamOrderKey(teamId), JSON.stringify(nextOrder));
+
+  const isPublic = meta.isPublic !== '0';
+  await syncPublicTeamIndex(teamId, isPublic, remainingNames.length);
+
+  const team = await getTeamForUser(cleanActor, now);
+  return {
+    team,
+    message: `Removed u/${cleanTarget} from "${team?.name ?? meta.name}".`,
+  };
+}
+
+export async function leaveTeamForUser(
+  username: string,
+  now = new Date()
+): Promise<TeamResponse> {
+  const dateStr = getUtcDateString(now);
+  const teamId = await redis.get(userTeamKey(username));
+  if (!teamId) {
+    await resetUserLegProgressOnLeave(username, now, null);
+    return {
+      team: null,
+      message: 'You are not in a team. Leg progress reset.',
+    };
+  }
+
+  await releaseTeamLegLock(username, now);
+  await redis.zRem(teamMembersKey(teamId), [username]);
+  await redis.del(userTeamKey(username));
+  await resetUserLegProgressOnLeave(username, now, teamId);
+
+  const remaining = await redis.zCard(teamMembersKey(teamId));
+  if (remaining === 0) {
+    await redis.del(teamMetaKey(teamId));
+    await redis.del(teamMembersKey(teamId));
+    await redis.del(teamOrderKey(teamId));
+    await redis.del(teamFrontierKey(dateStr, teamId));
+    await redis.del(teamActiveLegKey(dateStr, teamId));
+    await redis.del(teamLegCompletionsKey(dateStr, teamId));
+    await redis.del(teamFrontierWindowKey(dateStr, teamId));
+    await redis.zRem(PUBLIC_TEAMS_KEY, [teamId]);
+  } else {
+    const meta = await redis.hGetAll(teamMetaKey(teamId));
+    const isPublic = meta.isPublic !== '0';
+
+    if (meta.createdBy === username) {
+      const remainingEntries = await redis.zRange(teamMembersKey(teamId), 0, -1);
+      const remainingNames = remainingEntries.map((e) => e.member);
+      const storedOrder = await getStoredTeamOrder(teamId);
+      const nextOrder = resolveOrderedUsernames(remainingNames, storedOrder);
+      const leadRunner = nextOrder[0];
+
+      if (leadRunner) {
+        await redis.hSet(teamMetaKey(teamId), { createdBy: leadRunner });
+      }
+    }
+
+    await syncPublicTeamIndex(teamId, isPublic, remaining);
+  }
+
+  return {
+    team: null,
+    message: 'Left your team and reset leg progress.',
+  };
 }

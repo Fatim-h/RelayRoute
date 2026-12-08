@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { context, redis, reddit } from '@devvit/web/server';
+import { context, redis } from '@devvit/web/server';
 import type {
   DecrementResponse,
   IncrementResponse,
@@ -21,6 +21,7 @@ import {
   createTeamForUser,
   getTeamForUser,
   joinTeamForUser,
+  kickTeamMember,
   leaveTeamForUser,
   listPublicTeams,
   recordTeamLegCompletion,
@@ -54,8 +55,9 @@ api.get('/route/today', async (c) => {
   }
 
   try {
+    const now = new Date();
     const username = await getRequestUsername(c);
-    const payload = await buildRouteTodayResponse(username);
+    const payload = await buildRouteTodayResponse(username, now);
     return c.json<RouteTodayResponse>(payload);
   } catch (error) {
     console.error(`GET /api/route/today error on post ${postId}:`, error);
@@ -152,15 +154,16 @@ api.post('/leg/start', async (c) => {
       400
     );
   }
+  const now = new Date();
   const username = await getRequestUsername(c);
   try {
     const body = (await c.req.json()) as { nodeIndex?: number };
     const nodeIndex = Number(body.nodeIndex ?? 1);
-    await claimTeamLegLock(username, nodeIndex);
-    const data = await startLegForUser(username, nodeIndex);
+    await claimTeamLegLock(username, nodeIndex, now);
+    const data = await startLegForUser(username, nodeIndex, now);
     return c.json(data);
   } catch (error) {
-    await releaseTeamLegLock(username).catch(() => {});
+    await releaseTeamLegLock(username, now).catch(() => {});
     return c.json<ErrorResponse>(
       {
         status: 'error',
@@ -180,8 +183,9 @@ api.post('/leg/cancel', async (c) => {
     );
   }
   try {
+    const now = new Date();
     const username = await getRequestUsername(c);
-    await releaseTeamLegLock(username);
+    await releaseTeamLegLock(username, now);
     return c.json({ ok: true });
   } catch (error) {
     return c.json<ErrorResponse>(
@@ -203,23 +207,26 @@ api.post('/leg/submit', async (c) => {
       400
     );
   }
+  const now = new Date();
   const username = await getRequestUsername(c);
   try {
     const body = (await c.req.json()) as {
       nodeIndex: number;
       sequenceAnswer?: number[];
       pathAnswer?: [number, number][];
+      pulseCount?: number;
+      digits?: number[];
     };
-    const data = await submitLegForUser(username, body);
+    const data = await submitLegForUser(username, body, now);
     const isSolved = Boolean(data.solved ?? data.correct ?? data.nodeLit);
     if (isSolved) {
-      await recordTeamLegCompletion(username, Number(body.nodeIndex ?? 1));
+      await recordTeamLegCompletion(username, Number(body.nodeIndex ?? 1), now);
     } else {
-      await releaseTeamLegLock(username);
+      await releaseTeamLegLock(username, now);
     }
     return c.json(data);
   } catch (error) {
-    await releaseTeamLegLock(username).catch(() => {});
+    await releaseTeamLegLock(username, now).catch(() => {});
     return c.json<ErrorResponse>(
       {
         status: 'error',
@@ -240,10 +247,11 @@ api.post('/meta/guess', async (c) => {
     );
   }
   try {
+    const now = new Date();
     const body = (await c.req.json()) as { guess?: string };
     const rawGuess = typeof body.guess === 'string' ? body.guess : '';
     const username = await getRequestUsername(c);
-    const data = await guessMetaAnswer(username, rawGuess);
+    const data = await guessMetaAnswer(username, rawGuess, now);
     return c.json(data);
   } catch (error) {
     return c.json<ErrorResponse>(
@@ -266,9 +274,10 @@ api.get('/team', async (c) => {
     );
   }
   try {
+    const now = new Date();
     const username = await getRequestUsername(c);
-    const team = await getTeamForUser(username);
-    return c.json({ team });
+    const team = await getTeamForUser(username, now);
+    return c.json({ status: 'ok', team });
   } catch (error) {
     return c.json<ErrorResponse>(
       {
@@ -290,7 +299,7 @@ api.get('/teams/public', async (c) => {
   }
   try {
     const teams = await listPublicTeams(15);
-    return c.json({ teams });
+    return c.json({ status: 'ok', teams });
   } catch (error) {
     return c.json<ErrorResponse>(
       {
@@ -314,6 +323,7 @@ api.post('/team/create', async (c) => {
     );
   }
   try {
+    const now = new Date();
     const body = (await c.req.json().catch(() => ({}))) as {
       name?: string;
       isPublic?: boolean;
@@ -321,8 +331,8 @@ api.post('/team/create', async (c) => {
     const name = typeof body?.name === 'string' ? body.name : '';
     const isPublic = typeof body?.isPublic === 'boolean' ? body.isPublic : true;
     const username = await getRequestUsername(c);
-    const result = await createTeamForUser(username, name, isPublic);
-    return c.json(result);
+    const result = await createTeamForUser(username, name, isPublic, now);
+    return c.json({ status: 'ok', ...result });
   } catch (error) {
     return c.json<ErrorResponse>(
       {
@@ -344,12 +354,17 @@ api.post('/team/visibility', async (c) => {
     );
   }
   try {
+    const now = new Date();
     const body = (await c.req.json().catch(() => ({}))) as {
       isPublic?: boolean;
     };
     const username = await getRequestUsername(c);
-    const result = await setTeamVisibility(username, Boolean(body?.isPublic));
-    return c.json(result);
+    const result = await setTeamVisibility(
+      username,
+      Boolean(body?.isPublic),
+      now
+    );
+    return c.json({ status: 'ok', ...result });
   } catch (error) {
     return c.json<ErrorResponse>(
       {
@@ -373,11 +388,12 @@ api.post('/team/join', async (c) => {
     );
   }
   try {
+    const now = new Date();
     const body = (await c.req.json().catch(() => ({}))) as { teamId?: string };
     const teamId = typeof body?.teamId === 'string' ? body.teamId : '';
     const username = await getRequestUsername(c);
-    const result = await joinTeamForUser(username, teamId);
-    return c.json(result);
+    const result = await joinTeamForUser(username, teamId, now);
+    return c.json({ status: 'ok', ...result });
   } catch (error) {
     return c.json<ErrorResponse>(
       {
@@ -399,14 +415,78 @@ api.post('/team/leave', async (c) => {
     );
   }
   try {
+    const now = new Date();
     const username = await getRequestUsername(c);
-    const result = await leaveTeamForUser(username);
-    return c.json(result);
+    const result = await leaveTeamForUser(username, now);
+    return c.json({ status: 'ok', ...result });
   } catch (error) {
     return c.json<ErrorResponse>(
       {
         status: 'error',
         message: error instanceof Error ? error.message : 'Failed to leave team',
+      },
+      400
+    );
+  }
+});
+
+api.post('/team/kick', async (c) => {
+  const { postId } = context;
+  if (!postId) {
+    return c.json<ErrorResponse>(
+      { status: 'error', message: 'postId is required' },
+      400
+    );
+  }
+  try {
+    const now = new Date();
+    const body = (await c.req.json().catch(() => ({}))) as {
+      targetUsername?: string;
+      username?: string;
+    };
+    const targetUsername = String(
+      body?.targetUsername ?? body?.username ?? ''
+    ).trim();
+    const actorUsername = await getRequestUsername(c);
+    const result = await kickTeamMember(actorUsername, targetUsername, now);
+    return c.json({ status: 'ok', ...result });
+  } catch (error) {
+    return c.json<ErrorResponse>(
+      {
+        status: 'error',
+        message: error instanceof Error ? error.message : 'Failed to kick member',
+      },
+      400
+    );
+  }
+});
+
+api.post('/team/order', async (c) => {
+  const { postId } = context;
+  if (!postId) {
+    return c.json<ErrorResponse>(
+      { status: 'error', message: 'postId is required' },
+      400
+    );
+  }
+  try {
+    const now = new Date();
+    const body = (await c.req.json().catch(() => ({}))) as {
+      order?: string[];
+    };
+    const username = await getRequestUsername(c);
+    const result = await setTeamOrder(
+      username,
+      Array.isArray(body?.order) ? body.order : [],
+      now
+    );
+    return c.json({ status: 'ok', ...result });
+  } catch (err) {
+    return c.json<ErrorResponse>(
+      {
+        status: 'error',
+        message:
+          err instanceof Error ? err.message : 'Could not save relay order.',
       },
       400
     );
@@ -432,7 +512,7 @@ api.get('/leaderboard', async (c) => {
         username: entry.member,
         points: Number(entry.score ?? 0),
       }));
-    return c.json({ scope, date: dateStr, entries });
+    return c.json({ status: 'ok', scope, date: dateStr, entries });
   } catch (error) {
     return c.json<ErrorResponse>(
       {
@@ -454,9 +534,10 @@ api.post('/dev/reset-today', async (c) => {
     );
   }
   try {
+    const now = new Date();
     const username = await getRequestUsername(c);
-    const result = await resetTodayScoringForTesting(username);
-    return c.json(result);
+    const result = await resetTodayScoringForTesting(username, now);
+    return c.json({ status: 'ok', ...result });
   } catch (error) {
     return c.json<ErrorResponse>(
       {
@@ -480,45 +561,16 @@ api.post('/dev/seed-demo', async (c) => {
     );
   }
   try {
+    const now = new Date();
     const username = await getRequestUsername(c);
-    const result = await seedDemoDataForTesting(username);
-    return c.json(result);
+    const result = await seedDemoDataForTesting(username, now);
+    return c.json({ status: 'ok', ...result });
   } catch (error) {
     return c.json<ErrorResponse>(
       {
         status: 'error',
         message:
           error instanceof Error ? error.message : 'Failed to seed demo data',
-      },
-      400
-    );
-  }
-});
-
-api.post('/team/order', async (c) => {
-  const { postId } = context;
-  if (!postId) {
-    return c.json<ErrorResponse>(
-      { status: 'error', message: 'postId is required' },
-      400
-    );
-  }
-  try {
-    const body = (await c.req.json().catch(() => ({}))) as {
-      order?: string[];
-    };
-    const username = await getRequestUsername(c);
-    const result = await setTeamOrder(
-      username,
-      Array.isArray(body?.order) ? body.order : []
-    );
-    return c.json({ status: 'ok', ...result });
-  } catch (err) {
-    return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message:
-          err instanceof Error ? err.message : 'Could not save relay order.',
       },
       400
     );
