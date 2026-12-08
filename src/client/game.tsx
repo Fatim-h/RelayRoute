@@ -28,6 +28,11 @@ import { MiniGameModal } from './components/MiniGameModal';
 import { ShareStandingsCard } from './components/ShareStandingsCard';
 import { TeamLineupScreen } from './components/TeamLineupScreen';
 import { TransitMap } from './components/TransitMap';
+import {
+  formatRunnerHandle,
+  getOrCreateGuestId,
+  withGuestHeaders,
+} from './guestIdentityHelper';
 
 export type ColorMode = 'dark' | 'light';
 export type ScreenView =
@@ -98,7 +103,7 @@ const RANK_GUIDE: {
     minPoints: 2500,
     stationBonus: '+10 pts',
     verdictGuesses: 8,
-    cooldown: '1m 30s',
+    cooldown: '3s',
     tier: 'Tier 4',
   },
   {
@@ -106,7 +111,7 @@ const RANK_GUIDE: {
     minPoints: 1200,
     stationBonus: '+7 pts',
     verdictGuesses: 7,
-    cooldown: '2m 00s',
+    cooldown: '6s',
     tier: 'Tier 3',
   },
   {
@@ -114,7 +119,7 @@ const RANK_GUIDE: {
     minPoints: 650,
     stationBonus: '+5 pts',
     verdictGuesses: 7,
-    cooldown: '2m 30s',
+    cooldown: '10s',
     tier: 'Tier 3',
   },
   {
@@ -122,7 +127,7 @@ const RANK_GUIDE: {
     minPoints: 350,
     stationBonus: '+4 pts',
     verdictGuesses: 6,
-    cooldown: '3m 00s',
+    cooldown: '14s',
     tier: 'Tier 2',
   },
   {
@@ -130,7 +135,7 @@ const RANK_GUIDE: {
     minPoints: 175,
     stationBonus: '+3 pts',
     verdictGuesses: 6,
-    cooldown: '3m 30s',
+    cooldown: '18s',
     tier: 'Tier 2',
   },
   {
@@ -138,7 +143,7 @@ const RANK_GUIDE: {
     minPoints: 75,
     stationBonus: '+2 pts',
     verdictGuesses: 5,
-    cooldown: '4m 00s',
+    cooldown: '22s',
     tier: 'Tier 1',
   },
   {
@@ -146,7 +151,7 @@ const RANK_GUIDE: {
     minPoints: 25,
     stationBonus: '+1 pt',
     verdictGuesses: 5,
-    cooldown: '4m 30s',
+    cooldown: '26s',
     tier: 'Tier 1',
   },
   {
@@ -154,7 +159,7 @@ const RANK_GUIDE: {
     minPoints: 0,
     stationBonus: '+0 pts',
     verdictGuesses: 5,
-    cooldown: '5m 00s',
+    cooldown: '30s',
     tier: 'Tier 0',
   },
 ];
@@ -799,7 +804,7 @@ function PixelRunnerAvatar({
         <rect x="7" y="20" width="18" height="12" fill={shirtColor} />
         <polygon points="16,20 12,25 16,29 20,25" fill="#312e81" />
       </svg>
-      <span className="sr-only">{username}</span>
+      <span className="sr-only">{formatRunnerHandle(username)}</span>
     </div>
   );
 }
@@ -893,7 +898,7 @@ function LeaderboardScreen({
           </span>
           <PixelRunnerAvatar username={entry.username} rank={rankNum} size={36} />
           <span className="truncate text-xs font-bold uppercase tracking-wide text-white sm:text-sm">
-            {entry.username}
+            {formatRunnerHandle(entry.username)}
           </span>
         </div>
         <span
@@ -1035,7 +1040,7 @@ function LeaderboardScreen({
                     size={54}
                   />
                   <span className="mt-1.5 max-w-27.5 truncate text-[11px] font-extrabold uppercase text-white sm:max-w-37.5 sm:text-xs">
-                    {second.username}
+                    {formatRunnerHandle(second.username)}
                   </span>
                   <span
                     className="font-pixel-title pixel-text-shadow text-[11px] sm:text-xs"
@@ -1081,7 +1086,7 @@ function LeaderboardScreen({
                     <LaurelWreath side="right" color="#eab308" />
                   </div>
                   <span className="mt-1.5 max-w-32.5 truncate text-xs font-black uppercase text-white sm:max-w-45 sm:text-sm">
-                    {first.username}
+                    {formatRunnerHandle(first.username)}
                   </span>
                   <span
                     className="font-pixel-title pixel-text-shadow text-xs sm:text-sm"
@@ -1108,7 +1113,7 @@ function LeaderboardScreen({
                     size={54}
                   />
                   <span className="mt-1.5 max-w-27.5 truncate text-[11px] font-extrabold uppercase text-white sm:max-w-37.5 sm:text-xs">
-                    {third.username}
+                    {formatRunnerHandle(third.username)}
                   </span>
                   <span
                     className="font-pixel-title pixel-text-shadow text-[11px] sm:text-xs"
@@ -1598,9 +1603,9 @@ function HubSignpostScreen({
           }}
         >
           <span className="text-[11px] font-bold uppercase tracking-wider sm:text-xs">
-            <span style={{ color: palette.lineLit }}>♥</span> u/
-            {route.me.username} • {route.me.rank} • {route.me.lifetimePoints}{' '}
-            PTS
+            <span style={{ color: palette.lineLit }}>♥</span>{' '}
+            {formatRunnerHandle(route.me.username)} • {route.me.rank} •{' '}
+            {route.me.lifetimePoints} PTS
           </span>
         </div>
 
@@ -1652,11 +1657,12 @@ function GameShell() {
   const isLight = colorMode === 'light';
   const outlineInk = isLight ? '#1e1b4b' : '#0b0e26';
 
+  const guestIdRef = useRef<string>(getOrCreateGuestId());
+
   const [screenView, setScreenView] = useState<ScreenView>('hub');
   const [route, setRoute] = useState<RouteTodayResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [startingLeg, setStartingLeg] = useState<boolean>(false);
-  const [resettingToday, setResettingToday] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedNode, setSelectedNode] = useState<number | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
@@ -1677,7 +1683,6 @@ function GameShell() {
   const [loadingBoard, setLoadingBoard] = useState<boolean>(false);
 
   const [shareDialogOpen, setShareDialogOpen] = useState<boolean>(false);
-  const [optionsOpen, setOptionsOpen] = useState<boolean>(false);
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
 
   const { popupBadge, dismissPopupBadge } = useAchievementUnlockNotifier(route);
@@ -1687,7 +1692,9 @@ function GameShell() {
       setLoading(true);
     }
     try {
-      const res = await fetch('/api/route/today');
+      const res = await fetch('/api/route/today', {
+        headers: withGuestHeaders({}, guestIdRef.current),
+      });
       const data = await res.json();
       if (!res.ok || data.status === 'error') {
         throw new Error(data.message || `HTTP ${res.status}`);
@@ -1797,7 +1804,9 @@ function GameShell() {
   const loadLeaderboard = useCallback(async (scope: 'day' | 'all') => {
     setLoadingBoard(true);
     try {
-      const res = await fetch(`/api/leaderboard?scope=${scope}`);
+      const res = await fetch(`/api/leaderboard?scope=${scope}`, {
+        headers: withGuestHeaders({}, guestIdRef.current),
+      });
       if (!res.ok) {
         setLeaderboardRows([]);
         return;
@@ -1864,7 +1873,7 @@ function GameShell() {
       const activeTeamLeg = route?.team?.activeLeg;
       if (activeTeamLeg && activeTeamLeg.username !== route?.me.username) {
         setErrorMsg(
-          `Teammate u/${activeTeamLeg.username} is currently playing Station ${activeTeamLeg.nodeIndex}.`
+          `Teammate ${formatRunnerHandle(activeTeamLeg.username)} is currently playing Station ${activeTeamLeg.nodeIndex}.`
         );
         return;
       }
@@ -1872,7 +1881,7 @@ function GameShell() {
       const assignedRunner = route?.team?.assignedRunnerForFrontier;
       if (assignedRunner && assignedRunner !== route?.me.username) {
         setErrorMsg(
-          `Relay baton for Station ${nodeIndex} belongs to u/${assignedRunner}.`
+          `Relay baton for Station ${nodeIndex} belongs to ${formatRunnerHandle(assignedRunner)}.`
         );
         return;
       }
@@ -1882,7 +1891,10 @@ function GameShell() {
       try {
         const res = await fetch('/api/leg/start', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: withGuestHeaders(
+            { 'Content-Type': 'application/json' },
+            guestIdRef.current
+          ),
           body: JSON.stringify({ nodeIndex }),
         });
         const data = (await res.json()) as LegStartResponse & {
@@ -1915,7 +1927,10 @@ function GameShell() {
 
   const handleCloseMiniGame = useCallback(async () => {
     setActiveLeg(null);
-    await fetch('/api/leg/cancel', { method: 'POST' }).catch(() => {});
+    await fetch('/api/leg/cancel', {
+      method: 'POST',
+      headers: withGuestHeaders({}, guestIdRef.current),
+    }).catch(() => {});
     await loadRoute(false);
   }, [loadRoute]);
 
@@ -1950,7 +1965,10 @@ function GameShell() {
       try {
         const res = await fetch('/api/meta/guess', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: withGuestHeaders(
+            { 'Content-Type': 'application/json' },
+            guestIdRef.current
+          ),
           body: JSON.stringify({ guess: verdict }),
         });
         const data = await res.json();
@@ -1971,11 +1989,11 @@ function GameShell() {
   );
 
   const handleResetTodayForTest = useCallback(async () => {
-    setResettingToday(true);
     setErrorMsg(null);
     try {
       const res = await fetch('/api/dev/reset-today', {
         method: 'POST',
+        headers: withGuestHeaders({}, guestIdRef.current),
       });
       const data = await res.json();
       if (!res.ok || data.status === 'error') {
@@ -1992,8 +2010,6 @@ function GameShell() {
       setErrorMsg(
         err instanceof Error ? err.message : 'Could not reset today’s route.'
       );
-    } finally {
-      setResettingToday(false);
     }
   }, [loadRoute]);
 
@@ -2048,7 +2064,6 @@ function GameShell() {
     route.status === 'lit' ||
     route.status === 'cracked';
 
-  // Verdict stays playable whenever all parts/stations are unlocked, regardless of how many legs were completed
   const canSubmitVerdict =
     allPartsRevealed &&
     !submittingMeta &&
@@ -2097,7 +2112,7 @@ function GameShell() {
       className="pixel-world mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-3 p-3 sm:gap-4 sm:p-5 lg:p-6"
       style={{ backgroundColor: palette.bg, color: palette.text }}
     >
-     <header
+      <header
         className="pixel-frame flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4"
         style={{
           backgroundColor: palette.cardBg,
@@ -2175,20 +2190,6 @@ function GameShell() {
             </button>
           )}
 
-          {/* <button
-            type="button"
-            disabled={resettingToday}
-            onClick={() => void handleResetTodayForTest()}
-            className="pixel-btn min-h-9 cursor-pointer px-2.5 py-1 text-[10px] font-bold uppercase disabled:opacity-50 sm:text-xs"
-            style={{
-              backgroundColor: palette.elevatedBg,
-              borderColor: outlineInk,
-              color: palette.lineLit,
-            }}
-          >
-            {resettingToday ? '↻ RESETTING' : '↻ RESET'}
-          </button> */}
-
           <button
             type="button"
             onClick={toggleColorMode}
@@ -2224,57 +2225,6 @@ function GameShell() {
           </div>
         </div>
       </header>
-
-      {optionsOpen && (
-        <div
-          className="pixel-frame flex flex-col gap-3 p-3.5 sm:p-4"
-          style={{
-            backgroundColor: palette.cardBg,
-            borderColor: outlineInk,
-          }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span
-              className="text-[10px] font-bold uppercase tracking-widest"
-              style={{ color: palette.accent }}
-            >
-              OPTIONS &amp; DISPATCH • RANK: {route.me.rank}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setGuideOpen(true)}
-                className="pixel-btn min-h-8 cursor-pointer px-2.5 py-1 text-[10px] font-bold uppercase"
-                style={{
-                  backgroundColor: palette.elevatedBg,
-                  borderColor: outlineInk,
-                  color: palette.accent,
-                }}
-              >
-                ? RANKS &amp; RULES
-              </button>
-              <button
-                type="button"
-                onClick={toggleColorMode}
-                className="pixel-btn min-h-8 cursor-pointer px-2.5 py-1 text-[10px] font-bold uppercase"
-                style={{
-                  backgroundColor: palette.elevatedBg,
-                  borderColor: outlineInk,
-                  color: palette.text,
-                }}
-              >
-                {colorMode === 'dark' ? '☀ DAWN MODE' : '🌙 NIGHT MODE'}
-              </button>
-            </div>
-          </div>
-
-          <ShareStandingsCard
-            route={route}
-            collapsible
-            defaultExpanded={false}
-          />
-        </div>
-      )}
 
       <div
         className="pixel-frame px-3 py-2 text-xs font-bold uppercase"
@@ -2332,8 +2282,8 @@ function GameShell() {
             color: palette.lineLit,
           }}
         >
-          ⚡ TEAMMATE LOCK: u/{teammateLock.username} IS CURRENTLY PLAYING
-          STATION {teammateLock.nodeIndex}
+          ⚡ TEAMMATE LOCK: {formatRunnerHandle(teammateLock.username)} IS
+          CURRENTLY PLAYING STATION {teammateLock.nodeIndex}
         </div>
       )}
 
@@ -2440,7 +2390,7 @@ function GameShell() {
                             : palette.lineLit,
                       }}
                     >
-                      BATON: u/{assignedRunner}
+                      BATON: {formatRunnerHandle(assignedRunner)}
                       {assignedRunner === route.me.username ? ' (YOUR TURN)' : ''}
                     </p>
                   )}
@@ -2466,9 +2416,9 @@ function GameShell() {
                     }}
                   >
                     {teammateLock
-                      ? `u/${teammateLock.username} RUNNING...`
+                      ? `${formatRunnerHandle(teammateLock.username)} RUNNING...`
                       : waitingForTeammateBaton
-                        ? `TURN: u/${assignedRunner}`
+                        ? `TURN: ${formatRunnerHandle(assignedRunner ?? '')}`
                         : cooldownSeconds > 0
                           ? `COOLDOWN (${formatCooldownMMSS(cooldownSeconds)})`
                           : startingLeg
@@ -2679,6 +2629,7 @@ function GameShell() {
           onBack={() => handleSelectView('hub')}
           onGoToRoute={() => handleSelectView('route')}
           onTeamUpdated={handleTeamUpdated}
+          onSeedDemo={handleResetTodayForTest}
         />
       )}
 

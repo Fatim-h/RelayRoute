@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { context, redis, reddit } from '@devvit/web/server';
 import type {
   DecrementResponse,
@@ -6,6 +6,7 @@ import type {
   InitResponse,
   RouteTodayResponse,
 } from '../../shared/api';
+import { seedDemoDataForTesting } from '../core/demoSeed';
 import { guessMetaAnswer } from '../core/metaAndBoards';
 import {
   buildRouteTodayResponse,
@@ -13,6 +14,7 @@ import {
   startLegForUser,
   submitLegForUser,
 } from '../core/redisStore';
+import { resolveRunnerIdentity } from '../core/runnerIdentity';
 import { getUtcDateString } from '../core/routeEngine';
 import {
   claimTeamLegLock,
@@ -34,6 +36,11 @@ type ErrorResponse = {
 
 export const api = new Hono();
 
+async function getRequestUsername(c: Context): Promise<string> {
+  const runner = await resolveRunnerIdentity(c.req.header('X-Guest-Id'));
+  return runner.username;
+}
+
 api.get('/route/today', async (c) => {
   const { postId } = context;
   if (!postId) {
@@ -47,7 +54,7 @@ api.get('/route/today', async (c) => {
   }
 
   try {
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     const payload = await buildRouteTodayResponse(username);
     return c.json<RouteTodayResponse>(payload);
   } catch (error) {
@@ -80,14 +87,14 @@ api.get('/init', async (c) => {
   try {
     const [count, username] = await Promise.all([
       redis.get('count'),
-      reddit.getCurrentUsername(),
+      getRequestUsername(c),
     ]);
 
     return c.json<InitResponse>({
       type: 'init',
       postId,
       count: count ? parseInt(count) : 0,
-      username: username ?? 'anonymous',
+      username,
     });
   } catch (error) {
     return c.json<ErrorResponse>(
@@ -145,7 +152,7 @@ api.post('/leg/start', async (c) => {
       400
     );
   }
-  const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+  const username = await getRequestUsername(c);
   try {
     const body = (await c.req.json()) as { nodeIndex?: number };
     const nodeIndex = Number(body.nodeIndex ?? 1);
@@ -173,7 +180,7 @@ api.post('/leg/cancel', async (c) => {
     );
   }
   try {
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     await releaseTeamLegLock(username);
     return c.json({ ok: true });
   } catch (error) {
@@ -196,7 +203,7 @@ api.post('/leg/submit', async (c) => {
       400
     );
   }
-  const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+  const username = await getRequestUsername(c);
   try {
     const body = (await c.req.json()) as {
       nodeIndex: number;
@@ -235,7 +242,7 @@ api.post('/meta/guess', async (c) => {
   try {
     const body = (await c.req.json()) as { guess?: string };
     const rawGuess = typeof body.guess === 'string' ? body.guess : '';
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     const data = await guessMetaAnswer(username, rawGuess);
     return c.json(data);
   } catch (error) {
@@ -259,7 +266,7 @@ api.get('/team', async (c) => {
     );
   }
   try {
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     const team = await getTeamForUser(username);
     return c.json({ team });
   } catch (error) {
@@ -313,7 +320,7 @@ api.post('/team/create', async (c) => {
     };
     const name = typeof body?.name === 'string' ? body.name : '';
     const isPublic = typeof body?.isPublic === 'boolean' ? body.isPublic : true;
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     const result = await createTeamForUser(username, name, isPublic);
     return c.json(result);
   } catch (error) {
@@ -340,7 +347,7 @@ api.post('/team/visibility', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
       isPublic?: boolean;
     };
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     const result = await setTeamVisibility(username, Boolean(body?.isPublic));
     return c.json(result);
   } catch (error) {
@@ -368,7 +375,7 @@ api.post('/team/join', async (c) => {
   try {
     const body = (await c.req.json().catch(() => ({}))) as { teamId?: string };
     const teamId = typeof body?.teamId === 'string' ? body.teamId : '';
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     const result = await joinTeamForUser(username, teamId);
     return c.json(result);
   } catch (error) {
@@ -392,7 +399,7 @@ api.post('/team/leave', async (c) => {
     );
   }
   try {
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     const result = await leaveTeamForUser(username);
     return c.json(result);
   } catch (error) {
@@ -447,7 +454,7 @@ api.post('/dev/reset-today', async (c) => {
     );
   }
   try {
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     const result = await resetTodayScoringForTesting(username);
     return c.json(result);
   } catch (error) {
@@ -464,7 +471,6 @@ api.post('/dev/reset-today', async (c) => {
   }
 });
 
-import {seedDemoDataForTesting} from '../core/demoSeed';
 api.post('/dev/seed-demo', async (c) => {
   const { postId } = context;
   if (!postId) {
@@ -474,7 +480,7 @@ api.post('/dev/seed-demo', async (c) => {
     );
   }
   try {
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     const result = await seedDemoDataForTesting(username);
     return c.json(result);
   } catch (error) {
@@ -501,7 +507,7 @@ api.post('/team/order', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
       order?: string[];
     };
-    const username = (await reddit.getCurrentUsername()) ?? 'anonymous';
+    const username = await getRequestUsername(c);
     const result = await setTeamOrder(
       username,
       Array.isArray(body?.order) ? body.order : []

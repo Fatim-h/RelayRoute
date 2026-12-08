@@ -23,11 +23,13 @@ import {
   getSecondsUntilNextUtcMidnight,
   getUtcDateString,
   isTailwindWindow,
+  STATION_POINTS,
+  TOTAL_STATIONS,
 } from './routeEngine';
 import { getTeamForUser, getTeamFrontier } from './teams';
 
-export const TOTAL_STATIONS = 5;
-export const STATION_POINTS = 5;
+const MIN_COOLDOWN_SECONDS = 3;
+const MAX_COOLDOWN_SECONDS = 30;
 const AITA_OPTIONS: AitaVerdictOption[] = ['You are the A', 'You are not the A'];
 
 const STATION_MINIGAME_POOL: MiniGameId[] = [
@@ -36,6 +38,8 @@ const STATION_MINIGAME_POOL: MiniGameId[] = [
   'pulse_sync',
   'code_relay',
 ];
+
+export { TOTAL_STATIONS } from './routeEngine';
 
 function resolveStationMiniGame(
   planMiniGames: MiniGameId[] | undefined,
@@ -49,27 +53,56 @@ function resolveStationMiniGame(
   ]!;
 }
 
-function routeKey(date: string) {
-  return `route:${date}`;
+function normalizeCooldownSeconds(rawSeconds: number): number {
+  if (!Number.isFinite(rawSeconds)) return MAX_COOLDOWN_SECONDS;
+  return Math.max(
+    MIN_COOLDOWN_SECONDS,
+    Math.min(MAX_COOLDOWN_SECONDS, Math.round(rawSeconds))
+  );
 }
-function nodeKey(date: string, k: number) {
-  return `route:${date}:node:${k}`;
+
+function formatCooldownLabel(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const mins = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
 }
-function runnersKey(date: string, k: number) {
-  return `route:${date}:node:${k}:runners`;
+
+function resolveRouteScope(
+  username: string,
+  team: { teamId: string } | null | undefined
+): string {
+  return team?.teamId ? `team:${team.teamId}` : `solo:${username}`;
 }
-function playersKey(date: string) {
-  return `route:${date}:players`;
+
+function routeKey(date: string, scopeId: string) {
+  return `route:${date}:${scopeId}`;
 }
-function metaKey(date: string) {
-  return `route:${date}:meta`;
+
+function nodeKey(date: string, scopeId: string, k: number) {
+  return `route:${date}:${scopeId}:node:${k}`;
 }
+
+function runnersKey(date: string, scopeId: string, k: number) {
+  return `route:${date}:${scopeId}:node:${k}:runners`;
+}
+
+function playersKey(date: string, scopeId: string) {
+  return `route:${date}:${scopeId}:players`;
+}
+
+function metaKey(date: string, scopeId: string) {
+  return `route:${date}:${scopeId}:meta`;
+}
+
 function userKey(userId: string) {
   return `user:${userId}`;
 }
-function instKey(date: string, k: number, userId: string) {
-  return `inst:${date}:${k}:${userId}`;
+
+function instKey(date: string, scopeId: string, k: number, userId: string) {
+  return `inst:${date}:${scopeId}:${k}:${userId}`;
 }
+
 function cooldownKey(date: string, userId: string) {
   return `cooldown:${date}:${userId}`;
 }
@@ -101,9 +134,10 @@ async function getActiveCooldownUntilMs(
 
 export async function ensureRouteInitialized(
   dateStr: string,
+  scopeId: string,
   yesterdayPlayers = 0
 ) {
-  const key = routeKey(dateStr);
+  const key = routeKey(dateStr, scopeId);
   const existingStatus = await redis.hGet(key, 'status');
   const plan = getDailyRoutePlan(dateStr);
 
@@ -120,7 +154,7 @@ export async function ensureRouteInitialized(
     });
 
     for (let k = 1; k <= TOTAL_STATIONS; k++) {
-      await redis.hSet(nodeKey(dateStr, k), {
+      await redis.hSet(nodeKey(dateStr, scopeId, k), {
         solves: '0',
         required: String(requiredPerNode),
         litAt: '',
@@ -138,26 +172,23 @@ export async function buildRouteTodayResponse(
 ): Promise<RouteTodayResponse> {
   const nowMs = now.getTime();
   const dateStr = getUtcDateString(now);
-  const plan = await ensureRouteInitialized(dateStr, 0);
+  const rawTeam = await getTeamForUser(username, now);
+  const scopeId = resolveRouteScope(username, rawTeam);
+
+  const plan = await ensureRouteInitialized(dateStr, scopeId, 0);
   const dailyMeta = await getMetaForDate(dateStr);
 
-  const routeHash = await redis.hGetAll(routeKey(dateStr));
+  const routeHash = await redis.hGetAll(routeKey(dateStr, scopeId));
   const status = (routeHash.status as RouteStatus) || 'active';
   const requiredPerNode = Number(routeHash.N || '1');
 
-  const [
-    ranAnyLegTodayRaw,
-    userHash,
-    metaSolvers,
-    rawTeam,
-    cooldownUntilMs,
-  ] = await Promise.all([
-    redis.zScore(playersKey(dateStr), username),
-    redis.hGetAll(userKey(username)),
-    redis.zRange(metaKey(dateStr), 0, -1),
-    getTeamForUser(username, now),
-    getActiveCooldownUntilMs(dateStr, username, nowMs),
-  ]);
+  const [ranAnyLegTodayRaw, userHash, metaSolvers, cooldownUntilMs] =
+    await Promise.all([
+      redis.zScore(playersKey(dateStr, scopeId), username),
+      redis.hGetAll(userKey(username)),
+      redis.zRange(metaKey(dateStr, scopeId), 0, -1),
+      getActiveCooldownUntilMs(dateStr, username, nowMs),
+    ]);
 
   const frontier = rawTeam
     ? await getTeamFrontier(dateStr, rawTeam.teamId)
@@ -169,7 +200,7 @@ export async function buildRouteTodayResponse(
   const revealedParts: string[] = [];
 
   for (let k = 1; k <= TOTAL_STATIONS; k++) {
-    const nHash = await redis.hGetAll(nodeKey(dateStr, k));
+    const nHash = await redis.hGetAll(nodeKey(dateStr, scopeId, k));
     const solves = Number(nHash.solves || '0');
     const required = Number(nHash.required || String(requiredPerNode));
     const lit = Boolean(nHash.litAt || '') || (rawTeam ? k < frontier : false);
@@ -177,9 +208,16 @@ export async function buildRouteTodayResponse(
       litCount += 1;
     }
 
-    const runnerEntries = await redis.zRange(runnersKey(dateStr, k), 0, 2);
-    const totalRunners = await redis.zCard(runnersKey(dateStr, k));
-    const runnerScore = await redis.zScore(runnersKey(dateStr, k), username);
+    const runnerEntries = await redis.zRange(
+      runnersKey(dateStr, scopeId, k),
+      0,
+      2
+    );
+    const totalRunners = await redis.zCard(runnersKey(dateStr, scopeId, k));
+    const runnerScore = await redis.zScore(
+      runnersKey(dateStr, scopeId, k),
+      username
+    );
     if (k === frontier && typeof runnerScore === 'number') {
       ranFrontierNode = true;
     }
@@ -273,12 +311,14 @@ export async function startLegForUser(
 ): Promise<LegStartResponse> {
   const nowMs = now.getTime();
   const dateStr = getUtcDateString(now);
-  const plan = await ensureRouteInitialized(dateStr, 0);
-  const [routeHash, userHash, team] = await Promise.all([
-    redis.hGetAll(routeKey(dateStr)),
+  const [userHash, team] = await Promise.all([
     redis.hGetAll(userKey(username)),
     getTeamForUser(username, now),
   ]);
+  const scopeId = resolveRouteScope(username, team);
+  const plan = await ensureRouteInitialized(dateStr, scopeId, 0);
+  const routeHash = await redis.hGetAll(routeKey(dateStr, scopeId));
+
   const status = routeHash.status || 'active';
   const frontier = team
     ? await getTeamFrontier(dateStr, team.teamId)
@@ -359,7 +399,7 @@ export async function startLegForUser(
     };
   }
 
-  const iKey = instKey(dateStr, frontier, username);
+  const iKey = instKey(dateStr, scopeId, frontier, username);
   const existingInst = await redis.hGetAll(iKey);
   const wrongCount = Number(existingInst.wrongCount || '0');
   const simpler = existingInst.simpler === '1';
@@ -381,7 +421,7 @@ export async function startLegForUser(
     ((plan.routeNumber * 97 + frontier * 31 + (nowMs % 10000)) % 9000) + 1000;
 
   await redis.hSet(iKey, {
-    seed: `${dateStr}:${frontier}:${username}`,
+    seed: `${dateStr}:${scopeId}:${frontier}:${username}`,
     startedAt: String(startedAt),
     wrongCount: String(wrongCount),
     simpler: simpler ? '1' : '0',
@@ -391,7 +431,7 @@ export async function startLegForUser(
 
   return {
     status: 'ok',
-    legToken: `${dateStr}:${frontier}:${username}:${seed}`,
+    legToken: `${dateStr}:${scopeId}:${frontier}:${username}:${seed}`,
     nodeIndex: frontier,
     nodeName,
     miniGame,
@@ -411,12 +451,14 @@ export async function submitLegForUser(
 ): Promise<LegSubmitResponse> {
   const nowMs = now.getTime();
   const dateStr = getUtcDateString(now);
-  const plan = await ensureRouteInitialized(dateStr, 0);
-  const [routeHash, userHash, team] = await Promise.all([
-    redis.hGetAll(routeKey(dateStr)),
+  const [userHash, team] = await Promise.all([
     redis.hGetAll(userKey(username)),
     getTeamForUser(username, now),
   ]);
+  const scopeId = resolveRouteScope(username, team);
+  const plan = await ensureRouteInitialized(dateStr, scopeId, 0);
+  const routeHash = await redis.hGetAll(routeKey(dateStr, scopeId));
+
   const status = routeHash.status || 'active';
   const frontier = team
     ? await getTeamFrontier(dateStr, team.teamId)
@@ -468,7 +510,7 @@ export async function submitLegForUser(
     };
   }
 
-  const iKey = instKey(dateStr, frontier, username);
+  const iKey = instKey(dateStr, scopeId, frontier, username);
   const inst = await redis.hGetAll(iKey);
   if (!inst.startedAt) {
     return {
@@ -538,29 +580,30 @@ export async function submitLegForUser(
     };
   }
 
-  await redis.zAdd(runnersKey(dateStr, frontier), {
+  await redis.zAdd(runnersKey(dateStr, scopeId, frontier), {
     member: username,
     score: nowMs,
   });
   await redis.del(iKey);
-  await redis.zAdd(playersKey(dateStr), {
+  await redis.zAdd(playersKey(dateStr, scopeId), {
     member: username,
     score: nowMs,
   });
 
   const isSinglePlayer = !team || team.members.length <= 1;
+  const soloCooldownSec = normalizeCooldownSeconds(rankInfo.cooldownSeconds);
 
   let nextCooldownUntilMs: number | undefined;
   if (isSinglePlayer) {
-    nextCooldownUntilMs = nowMs + rankInfo.cooldownSeconds * 1000;
+    nextCooldownUntilMs = nowMs + soloCooldownSec * 1000;
     await redis.set(cooldownKey(dateStr, username), String(nextCooldownUntilMs));
     await redis.expire(
       cooldownKey(dateStr, username),
-      Math.max(60, rankInfo.cooldownSeconds * 2)
+      Math.max(60, soloCooldownSec * 2)
     );
   }
 
-  const nKey = nodeKey(dateStr, frontier);
+  const nKey = nodeKey(dateStr, scopeId, frontier);
   const nodeHash = await redis.hGetAll(nKey);
   const required = Number(nodeHash.required || routeHash.N || '1');
   const nextSolves = await redis.hIncrBy(nKey, 'solves', 1);
@@ -582,7 +625,7 @@ export async function submitLegForUser(
       Number(routeHash.litCount || '0') + 1
     );
     if (frontier < TOTAL_STATIONS) {
-      await redis.hSet(routeKey(dateStr), {
+      await redis.hSet(routeKey(dateStr, scopeId), {
         frontier: String(frontier + 1),
         litCount: String(newLitCount),
       });
@@ -593,7 +636,7 @@ export async function submitLegForUser(
         );
       }
     } else {
-      await redis.hSet(routeKey(dateStr), {
+      await redis.hSet(routeKey(dateStr, scopeId), {
         litCount: String(TOTAL_STATIONS),
         status: 'lit',
       });
@@ -642,9 +685,7 @@ export async function submitLegForUser(
   const whisper =
     (await getWhisperForRunner(dateStr, frontier, username)) ?? undefined;
 
-  const cooldownLabel = `${Math.floor(rankInfo.cooldownSeconds / 60)}m${
-    rankInfo.cooldownSeconds % 60 ? ` ${rankInfo.cooldownSeconds % 60}s` : ''
-  }`;
+  const cooldownLabel = formatCooldownLabel(soloCooldownSec);
 
   return {
     status: 'ok',
@@ -670,20 +711,22 @@ export async function resetTodayScoringForTesting(
   now = new Date()
 ): Promise<{ date: string; reset: boolean }> {
   const dateStr = getUtcDateString(now);
+  const team = await getTeamForUser(username, now);
+  const scopeId = resolveRouteScope(username, team);
 
   const keysToDelete: string[] = [
-    routeKey(dateStr),
-    playersKey(dateStr),
-    metaKey(dateStr),
+    routeKey(dateStr, scopeId),
+    playersKey(dateStr, scopeId),
+    metaKey(dateStr, scopeId),
     cooldownKey(dateStr, username),
     `lb:day:${dateStr}`,
   ];
 
   for (let k = 1; k <= TOTAL_STATIONS; k++) {
     keysToDelete.push(
-      nodeKey(dateStr, k),
-      runnersKey(dateStr, k),
-      instKey(dateStr, k, username)
+      nodeKey(dateStr, scopeId, k),
+      runnersKey(dateStr, scopeId, k),
+      instKey(dateStr, scopeId, k, username)
     );
   }
 
@@ -700,6 +743,6 @@ export async function resetTodayScoringForTesting(
     });
   }
 
-  await ensureRouteInitialized(dateStr, 0);
+  await ensureRouteInitialized(dateStr, scopeId, 0);
   return { date: dateStr, reset: true };
 }

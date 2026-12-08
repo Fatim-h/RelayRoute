@@ -1,7 +1,13 @@
 import { redis } from '@devvit/web/server';
 import type { AitaVerdictOption, MetaGuessResponse } from '../../shared/api';
 import { fetchAndCacheDailyAitaCase, type DailyAitaCase } from './aitaLive';
-import { getUtcDateString, hashString, rankFromPoints } from './routeEngine';
+import {
+  getRankInfo,
+  getUtcDateString,
+  hashString,
+  rankFromPoints,
+} from './routeEngine';
+import { getTeamForUser } from './teams';
 
 export const META_SOLVE_POINTS = 15;
 export const PATHBREAKER_BONUS_POINTS = 10;
@@ -82,6 +88,13 @@ const CURATED_AITA_CASES: DailyAitaCase[] = [
   },
 ];
 
+function resolveRouteScope(
+  username: string,
+  team: { teamId: string } | null | undefined
+): string {
+  return team?.teamId ? `team:${team.teamId}` : `solo:${username}`;
+}
+
 function getCuratedFallbackMetaForDate(dateStr: string): DailyAitaCase {
   const idx = Math.abs(hashString(`aita:${dateStr}`)) % CURATED_AITA_CASES.length;
   return CURATED_AITA_CASES[idx]!;
@@ -137,8 +150,10 @@ export async function guessMetaAnswer(
   now = new Date()
 ): Promise<MetaGuessResponse> {
   const dateStr = getUtcDateString(now);
-  const routeKey = `route:${dateStr}`;
-  const metaKey = `route:${dateStr}:meta`;
+  const team = await getTeamForUser(username, now);
+  const scopeId = resolveRouteScope(username, team);
+  const routeKey = `route:${dateStr}:${scopeId}`;
+  const metaKey = `route:${dateStr}:${scopeId}:meta`;
   const userKey = `user:${username}`;
 
   const routeHash = await redis.hGetAll(routeKey);
@@ -179,11 +194,14 @@ export async function guessMetaAnswer(
   }
 
   const userHash = await redis.hGetAll(userKey);
+  const prevLifetime = Number(userHash.lifetime || '0');
+  const maxGuessesForRank =
+    getRankInfo(prevLifetime).maxMetaGuesses || MAX_META_GUESSES_PER_DAY;
   const lastDay = userHash.lastDay || '';
   const usedToday =
     lastDay === dateStr ? Number(userHash.metaGuessesToday || '0') : 0;
 
-  if (usedToday >= MAX_META_GUESSES_PER_DAY) {
+  if (usedToday >= maxGuessesForRank) {
     return {
       status: 'error',
       correct: false,
@@ -195,7 +213,7 @@ export async function guessMetaAnswer(
 
   const dailyMeta = await getMetaForDate(dateStr);
   const nextUsed = usedToday + 1;
-  const remaining = Math.max(0, MAX_META_GUESSES_PER_DAY - nextUsed);
+  const remaining = Math.max(0, maxGuessesForRank - nextUsed);
 
   if (guess !== dailyMeta.answer) {
     await redis.hSet(userKey, {
@@ -228,7 +246,6 @@ export async function guessMetaAnswer(
     await redis.hSet(routeKey, { status: 'cracked' });
   }
 
-  const prevLifetime = Number(userHash.lifetime || '0');
   const newLifetime = prevLifetime + pointsAwarded;
   const newRank = rankFromPoints(newLifetime);
 

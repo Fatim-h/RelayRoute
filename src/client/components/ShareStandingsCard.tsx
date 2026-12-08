@@ -1,190 +1,176 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { RouteTodayResponse } from '../../shared/api';
+import { useState } from 'react';
 import { useAppTheme } from '../game';
+import type { RouteTodayResponse } from '../../shared/api';
 
-export interface UnlockedAchievement {
-  id: string;
-  title: string;
-  description: string;
-  icon?: string;
-}
-
-interface ShareStandingsCardProps {
-  route: RouteTodayResponse;
-  achievements?: UnlockedAchievement[];
-  dailyRank?: number | null;
-  onJumpToComments?: () => void;
+export interface ShareStandingsCardProps {
+  route?: RouteTodayResponse;
   collapsible?: boolean;
   defaultExpanded?: boolean;
+  routeNumber?: number | string;
+  rank?: string;
+  points?: number;
+  streakDays?: number;
+  litStations?: number;
+  totalStations?: number;
+  verdictCracked?: boolean;
+  featuredAchievement?: {
+    title: string;
+    description: string;
+  } | null;
+  shareText?: string;
+  achievementShareText?: string;
+  onCopyComment?: () => void;
   onClose?: () => void;
 }
 
 export function ShareStandingsCard({
   route,
-  achievements = [],
-  dailyRank,
-  onJumpToComments,
   collapsible = false,
   defaultExpanded = true,
+  routeNumber: routeNumberProp,
+  rank: rankProp,
+  points: pointsProp,
+  streakDays: streakDaysProp,
+  litStations: litStationsProp,
+  totalStations: totalStationsProp,
+  verdictCracked: verdictCrackedProp,
+  featuredAchievement,
+  shareText: shareTextProp,
+  achievementShareText,
+  onCopyComment,
   onClose,
 }: ShareStandingsCardProps) {
   const { palette, colorMode } = useAppTheme();
   const isLight = colorMode === 'light';
   const outlineInk = isLight ? '#1e1b4b' : '#0b0e26';
 
-  const [expanded, setExpanded] = useState<boolean>(
-    collapsible ? defaultExpanded : true
-  );
-  const [copiedMode, setCopiedMode] = useState<
-    'standings' | 'achievement' | null
+  const [expanded, setExpanded] = useState(collapsible ? defaultExpanded : true);
+  const [copiedKey, setCopiedKey] = useState<
+    'standings' | 'achievement' | 'comment' | null
   >(null);
 
-  useEffect(() => {
-    if (!collapsible) {
-      setExpanded(true);
+  const resolvedTotalStations = totalStationsProp ?? route?.totalStations ?? 5;
+  const resolvedRouteNumber = routeNumberProp ?? route?.routeNumber ?? '';
+  const resolvedRank = rankProp ?? route?.me?.rank ?? 'Ticket Holder';
+  const resolvedPoints = pointsProp ?? route?.me?.lifetimePoints ?? 0;
+  const resolvedStreakDays = streakDaysProp ?? route?.me?.streak ?? 0;
+  const resolvedLitStations =
+    litStationsProp ??
+    route?.litCount ??
+    route?.nodes?.filter((node) => node.lit).length ??
+    0;
+  const resolvedVerdictCracked =
+    verdictCrackedProp ?? Boolean(route?.me?.solvedMetaToday);
+  const resolvedShareText =
+    shareTextProp ??
+    `Relay Route #${resolvedRouteNumber} | ${resolvedRank} | ${resolvedPoints} pts | ${resolvedLitStations}/${resolvedTotalStations} stations lit`;
+
+  const copyText = async (
+    text: string,
+    key: 'standings' | 'achievement' | 'comment',
+    afterCopy?: () => void
+  ) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
     }
-  }, [collapsible]);
-
-  const featuredAchievement = useMemo<UnlockedAchievement>(() => {
-    if (achievements.length > 0) {
-      return achievements[achievements.length - 1]!;
-    }
-    if (route.pathbreakerUsername === route.me.username) {
-      return {
-        id: 'pathbreaker',
-        title: 'PATHBREAKER',
-        description: `First to crack Route #${route.routeNumber}'s daily verdict!`,
-        icon: '⚡',
-      };
-    }
-    if (route.me.solvedMetaToday) {
-      return {
-        id: 'case_closed',
-        title: 'VERDICT LOCKED',
-        description: `Solved Route #${route.routeNumber} & cracked the AITA case.`,
-        icon: '⚖️',
-      };
-    }
-    if (route.me.streak >= 3) {
-      return {
-        id: 'streak_runner',
-        title: `${route.me.streak}-DAY STREAK`,
-        description: 'Kept the relay moving across consecutive daily routes.',
-        icon: '🔥',
-      };
-    }
-    return {
-      id: 'relay_runner',
-      title: route.me.rank.toUpperCase(),
-      description: `Lit ${route.litCount}/${route.totalStations} stations on Route #${route.routeNumber}.`,
-      icon: '🚇',
-    };
-  }, [achievements, route]);
-
-  const stationBlocks = useMemo(
-    () =>
-      route.nodes
-        .map((n) => (n.lit ? '🟩' : n.index === route.frontier ? '🟨' : '⬛'))
-        .join(''),
-    [route.nodes, route.frontier]
-  );
-
-  const standingsShareText = useMemo(() => {
-    const lines = [
-      `🚇 RELAY ROUTE #${route.routeNumber} (${route.themeLabel})`,
-      `${stationBlocks} ${route.litCount}/${route.totalStations} Stations Lit`,
-      route.me.solvedMetaToday
-        ? `⚖️ Case Verdict: CRACKED${route.pathbreakerUsername === route.me.username ? ' (⚡ PATHBREAKER)' : ''}`
-        : `⚖️ Case Verdict: ${route.metaUnlocked ? 'UNLOCKED' : 'IN PROGRESS'}`,
-      `🏅 u/${route.me.username} • ${route.me.rank} • ${route.me.lifetimePoints} PTS • 🔥 ${route.me.streak}d streak${
-        typeof dailyRank === 'number' ? ` • #${dailyRank} Today` : ''
-      }`,
-      route.team
-        ? `👥 Crew: ${route.team.name} (${route.team.members.length}/5)`
-        : '',
-    ].filter(Boolean);
-
-    return lines.join('\n');
-  }, [route, stationBlocks, dailyRank]);
-
-  const achievementShareText = useMemo(() => {
-    return [
-      `${featuredAchievement.icon ?? '🏆'} RELAY ROUTE ACHIEVEMENT UNLOCKED!`,
-      `[${featuredAchievement.title}] — ${featuredAchievement.description}`,
-      `Runner: u/${route.me.username} (${route.me.rank} • ${route.me.lifetimePoints} PTS)`,
-      `Route #${route.routeNumber}: ${stationBlocks}`,
-    ].join('\n');
-  }, [featuredAchievement, route, stationBlocks]);
-
-  const handleCopy = useCallback(
-    async (mode: 'standings' | 'achievement') => {
-      const text =
-        mode === 'standings' ? standingsShareText : achievementShareText;
-      try {
-        await navigator.clipboard?.writeText(text);
-      } catch {
-        const el = document.createElement('textarea');
-        el.value = text;
-        document.body.appendChild(el);
-        el.select();
-        document.execCommand('copy');
-        document.body.removeChild(el);
-      }
-      setCopiedMode(mode);
-      window.setTimeout(() => setCopiedMode(null), 2000);
-    },
-    [standingsShareText, achievementShareText]
-  );
+    setCopiedKey(key);
+    afterCopy?.();
+    window.setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? null : prev));
+    }, 2200);
+  };
 
   return (
-    <section
-      aria-label="Daily Standings and Achievement Share"
-      className="pixel-frame flex w-full flex-col gap-3 p-3.5 sm:p-4"
+    <div
+      className="pixel-frame flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-5"
       style={{
-        backgroundColor: palette.cardBg,
+        background: isLight
+          ? 'linear-gradient(180deg, #ffffff 0%, #eef2ff 100%)'
+          : 'linear-gradient(180deg, #252c66 0%, #191e4a 100%)',
         borderColor: outlineInk,
         color: palette.text,
+        boxShadow: `6px 6px 0px ${outlineInk}`,
       }}
     >
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div
-            className="text-[10px] font-bold uppercase tracking-widest"
-            style={{ color: palette.accent }}
-          >
-            ROUTE #{route.routeNumber} • DAILY DISPATCH
+      <div
+        className="flex items-start justify-between gap-3 border-b-2 pb-3"
+        style={{ borderColor: outlineInk }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="border-2 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest"
+              style={{
+                backgroundColor: palette.accent,
+                borderColor: outlineInk,
+                color: '#1e1b4b',
+              }}
+            >
+              ROUTE #{resolvedRouteNumber} • DAILY DISPATCH
+            </span>
+            {resolvedVerdictCracked && (
+              <span
+                className="border-2 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
+                style={{
+                  backgroundColor: palette.badgeBg,
+                  borderColor: outlineInk,
+                  color: '#4ade80',
+                }}
+              >
+                ★ VERDICT CRACKED
+              </span>
+            )}
           </div>
-          <h3 className="font-pixel-title pixel-text-shadow text-xs uppercase sm:text-sm">
+
+          <h2 className="font-pixel-title pixel-text-shadow text-sm uppercase sm:text-lg">
             TODAY&apos;S STANDINGS &amp; BADGE
-          </h3>
+          </h2>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span
-            className="border-2 px-2.5 py-1 font-mono text-xs font-black"
+        <div className="flex items-center gap-2.5">
+          <div
+            aria-label={`${resolvedLitStations} of ${resolvedTotalStations} stations lit`}
+            className="hidden items-center gap-1.5 border-2 px-2.5 py-2 sm:flex"
             style={{
-              backgroundColor: palette.elevatedBg,
+              backgroundColor: palette.cardBg,
               borderColor: outlineInk,
-              color: palette.accent,
             }}
           >
-            {stationBlocks}
-          </span>
+            {Array.from({ length: resolvedTotalStations }).map((_, idx) => {
+              const lit = idx < resolvedLitStations;
+              return (
+                <span
+                  key={idx}
+                  className="h-3 w-3 border"
+                  style={{
+                    backgroundColor: lit ? '#4ade80' : palette.lineDim,
+                    borderColor: outlineInk,
+                    boxShadow: lit ? '0 0 6px rgba(74, 222, 128, 0.6)' : 'none',
+                  }}
+                />
+              );
+            })}
+          </div>
 
           {collapsible && (
             <button
               type="button"
-              aria-expanded={expanded}
               onClick={() => setExpanded((prev) => !prev)}
-              className="pixel-btn min-h-8 cursor-pointer px-2.5 py-1 text-[10px] font-black uppercase"
+              className="pixel-btn cursor-pointer px-2.5 py-1.5 text-[10px] font-black uppercase"
               style={{
                 backgroundColor: palette.elevatedBg,
                 borderColor: outlineInk,
                 color: palette.accent,
               }}
             >
-              {expanded ? 'HIDE ▲' : 'EXPAND ▼'}
+              {expanded ? 'HIDE' : 'EXPAND'}
             </button>
           )}
 
@@ -192,12 +178,12 @@ export function ShareStandingsCard({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close standings dialog"
-              className="pixel-btn min-h-8 cursor-pointer px-2.5 py-1 text-[10px] font-black uppercase"
+              aria-label="Close Standings"
+              className="pixel-btn flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center text-xs font-black uppercase"
               style={{
-                backgroundColor: palette.elevatedBg,
+                backgroundColor: palette.lineLit,
                 borderColor: outlineInk,
-                color: palette.text,
+                color: '#ffffff',
               }}
             >
               ✕
@@ -208,201 +194,242 @@ export function ShareStandingsCard({
 
       {expanded && (
         <>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {/* Standings Box */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div
-              className="flex flex-col justify-between gap-2.5 border-2 p-3"
+              className="flex flex-col justify-between gap-3 border-2 p-3.5"
               style={{
                 backgroundColor: palette.elevatedBg,
                 borderColor: outlineInk,
+                boxShadow: `3px 3px 0px ${outlineInk}`,
               }}
             >
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between text-[10px] font-bold uppercase">
-                  <span style={{ color: palette.muted }}>RUNNER STANDING</span>
-                  <span style={{ color: palette.accent }}>{route.me.rank}</span>
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="text-[10px] font-black uppercase tracking-wider"
+                    style={{ color: palette.muted }}
+                  >
+                    RUNNER RANK
+                  </span>
+                  <span
+                    className="border px-2 py-0.5 text-[10px] font-black uppercase"
+                    style={{
+                      backgroundColor: palette.cardBg,
+                      borderColor: outlineInk,
+                      color: palette.accent,
+                    }}
+                  >
+                    {resolvedRank}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5 text-center">
+                <div className="grid grid-cols-3 gap-2">
                   <div
-                    className="border px-2 py-1.5"
+                    className="flex flex-col items-center justify-center border-2 py-2"
                     style={{
                       backgroundColor: palette.cardBg,
                       borderColor: outlineInk,
                     }}
                   >
-                    <div
-                      className="text-xs font-black"
+                    <span
+                      className="font-mono text-sm font-black sm:text-base"
                       style={{ color: palette.text }}
                     >
-                      {route.me.lifetimePoints}
-                    </div>
-                    <div
-                      className="text-[9px] font-bold uppercase"
+                      {resolvedPoints.toLocaleString()}
+                    </span>
+                    <span
+                      className="text-[9px] font-black uppercase tracking-wider"
                       style={{ color: palette.muted }}
                     >
                       POINTS
-                    </div>
+                    </span>
                   </div>
 
                   <div
-                    className="border px-2 py-1.5"
+                    className="flex flex-col items-center justify-center border-2 py-2"
                     style={{
                       backgroundColor: palette.cardBg,
                       borderColor: outlineInk,
                     }}
                   >
-                    <div
-                      className="text-xs font-black"
+                    <span
+                      className="font-mono text-sm font-black sm:text-base"
                       style={{ color: palette.accent }}
                     >
-                      {route.me.streak}D
-                    </div>
-                    <div
-                      className="text-[9px] font-bold uppercase"
+                      {resolvedStreakDays}D
+                    </span>
+                    <span
+                      className="text-[9px] font-black uppercase tracking-wider"
                       style={{ color: palette.muted }}
                     >
                       STREAK
-                    </div>
+                    </span>
                   </div>
 
                   <div
-                    className="border px-2 py-1.5"
+                    className="flex flex-col items-center justify-center border-2 py-2"
                     style={{
                       backgroundColor: palette.cardBg,
                       borderColor: outlineInk,
                     }}
                   >
-                    <div
-                      className="text-xs font-black"
+                    <span
+                      className="font-mono text-sm font-black sm:text-base"
                       style={{ color: palette.lineLit }}
                     >
-                      {typeof dailyRank === 'number'
-                        ? `#${dailyRank}`
-                        : `${route.litCount}/${route.totalStations}`}
-                    </div>
-                    <div
-                      className="text-[9px] font-bold uppercase"
+                      {resolvedLitStations}/{resolvedTotalStations}
+                    </span>
+                    <span
+                      className="text-[9px] font-black uppercase tracking-wider"
                       style={{ color: palette.muted }}
                     >
-                      {typeof dailyRank === 'number' ? 'RANK' : 'LIT'}
-                    </div>
+                      LIT
+                    </span>
                   </div>
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => void handleCopy('standings')}
-                className="pixel-btn min-h-9 w-full cursor-pointer px-3 py-1.5 text-[10px] font-black uppercase sm:text-xs"
+                onClick={() => copyText(resolvedShareText, 'standings')}
+                className="pixel-btn flex h-10 w-full cursor-pointer items-center justify-center gap-2 px-3 text-xs font-black uppercase tracking-wide"
                 style={{
-                  backgroundColor: palette.lineLit,
+                  backgroundColor:
+                    copiedKey === 'standings' ? '#22c55e' : palette.lineLit,
                   borderColor: outlineInk,
                   color: '#ffffff',
                 }}
               >
-                {copiedMode === 'standings'
-                  ? '✓ COPIED STANDINGS TO CLIPBOARD'
-                  : '📋 SHARE TODAY’S STANDINGS'}
+                <span>{copiedKey === 'standings' ? '✓' : '📋'}</span>
+                <span>
+                  {copiedKey === 'standings'
+                    ? 'STANDINGS COPIED!'
+                    : 'SHARE STANDINGS'}
+                </span>
               </button>
             </div>
 
-            {/* Achievement Box */}
             <div
-              className="flex flex-col justify-between gap-2.5 border-2 p-3"
+              className="flex flex-col justify-between gap-3 border-2 p-3.5"
               style={{
                 backgroundColor: palette.elevatedBg,
                 borderColor: outlineInk,
+                boxShadow: `3px 3px 0px ${outlineInk}`,
               }}
             >
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-start gap-3">
                 <div
-                  className="flex h-10 w-10 shrink-0 items-center justify-center border-2 text-lg"
+                  aria-hidden="true"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center border-2 text-lg font-black"
                   style={{
-                    backgroundColor: palette.badgeBg,
+                    background:
+                      'linear-gradient(135deg, #fb923c 0%, #f43f5e 100%)',
                     borderColor: outlineInk,
+                    color: '#1e1b4b',
+                    boxShadow: `2px 2px 0px ${outlineInk}`,
                   }}
                 >
-                  {featuredAchievement.icon ?? '🏆'}
+                  ⚡
                 </div>
-                <div className="min-w-0">
-                  <div
-                    className="text-[9px] font-bold uppercase tracking-wider"
+                <div className="flex flex-col gap-1">
+                  <span
+                    className="text-[10px] font-black uppercase tracking-wider"
                     style={{ color: palette.accent }}
                   >
                     FEATURED ACHIEVEMENT
-                  </div>
-                  <div className="truncate text-xs font-black uppercase">
-                    {featuredAchievement.title}
-                  </div>
+                  </span>
+                  <span
+                    className="text-sm font-black uppercase tracking-wide"
+                    style={{ color: palette.text }}
+                  >
+                    {featuredAchievement?.title ?? 'DAILY RUNNER'}
+                  </span>
                   <p
-                    className="mt-0.5 text-[11px] leading-snug"
+                    className="text-xs leading-relaxed"
                     style={{ color: palette.muted }}
                   >
-                    {featuredAchievement.description}
+                    {featuredAchievement?.description ??
+                      `Completed today's relay stations on Route #${resolvedRouteNumber}!`}
                   </p>
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => void handleCopy('achievement')}
-                className="pixel-btn min-h-9 w-full cursor-pointer px-3 py-1.5 text-[10px] font-black uppercase sm:text-xs"
+                onClick={() =>
+                  copyText(
+                    achievementShareText || resolvedShareText,
+                    'achievement'
+                  )
+                }
+                className="pixel-btn flex h-10 w-full cursor-pointer items-center justify-center gap-2 px-3 text-xs font-black uppercase tracking-wide"
                 style={{
-                  backgroundColor: palette.badgeBg,
+                  backgroundColor:
+                    copiedKey === 'achievement' ? '#22c55e' : palette.cardBg,
                   borderColor: outlineInk,
-                  color: palette.accent,
+                  color:
+                    copiedKey === 'achievement' ? '#ffffff' : palette.text,
                 }}
               >
-                {copiedMode === 'achievement'
-                  ? '✓ COPIED ACHIEVEMENT TO CLIPBOARD'
-                  : '🏅 SHARE ACHIEVEMENT'}
+                <span>{copiedKey === 'achievement' ? '✓' : '🏅'}</span>
+                <span>
+                  {copiedKey === 'achievement'
+                    ? 'BADGE COPIED!'
+                    : 'SHARE ACHIEVEMENT'}
+                </span>
               </button>
             </div>
           </div>
 
-          {/* Call to Comments Footer */}
           <div
-            className="flex flex-wrap items-center justify-between gap-2 border-2 px-3 py-2.5"
+            className="flex flex-col justify-between gap-3 border-2 p-3.5 sm:flex-row sm:items-center"
             style={{
-              backgroundColor: palette.badgeBg,
+              background: isLight
+                ? 'linear-gradient(90deg, #fef3c7 0%, #fce7f3 100%)'
+                : 'linear-gradient(90deg, #312e81 0%, #4c1d95 100%)',
               borderColor: outlineInk,
+              boxShadow: `3px 3px 0px ${outlineInk}`,
             }}
           >
-            <div className="min-w-0 flex-1">
-              <div
-                className="text-[10px] font-black uppercase tracking-wider"
-                style={{ color: palette.accent }}
-              >
-                💬 JOIN THE THREAD DEBATE
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-1.5">
+                <span aria-hidden="true">💬</span>
+                <span
+                  className="text-[11px] font-black uppercase tracking-wider"
+                  style={{ color: palette.accent }}
+                >
+                  JOIN THE THREAD DEBATE
+                </span>
               </div>
-              <p className="text-xs" style={{ color: palette.text }}>
-                {route.me.solvedMetaToday
-                  ? 'Verdict locked! Paste your standings in the post comments & defend your AITA take without spoiling the answer.'
-                  : 'Stuck on a leg or need a crewmate? Drop your team code or theory in the comments below!'}
+              <p
+                className="text-xs leading-relaxed"
+                style={{ color: palette.text }}
+              >
+                Verdict locked! Paste your standings in the post comments &amp;
+                defend your AITA take without spoiling the answer.
               </p>
             </div>
 
             <button
               type="button"
-              onClick={() => {
-                void handleCopy('standings');
-                onJumpToComments?.();
-              }}
-              className="pixel-btn min-h-9 shrink-0 cursor-pointer px-3 py-1.5 text-[10px] font-black uppercase sm:text-xs"
+              onClick={() =>
+                copyText(resolvedShareText, 'comment', onCopyComment)
+              }
+              className="pixel-btn flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 px-4 text-xs font-black uppercase tracking-wide"
               style={{
-                backgroundColor: palette.accent,
+                backgroundColor:
+                  copiedKey === 'comment' ? '#22c55e' : palette.accent,
                 borderColor: outlineInk,
-                color: '#1e1b4b',
+                color: copiedKey === 'comment' ? '#ffffff' : '#1e1b4b',
               }}
             >
-              {copiedMode === 'standings'
-                ? '✓ COPIED FOR COMMENT'
-                : 'COPY & COMMENT ↓'}
+              <span>
+                {copiedKey === 'comment' ? '✓ COPIED!' : 'COPY & COMMENT ↓'}
+              </span>
             </button>
           </div>
         </>
       )}
-    </section>
+    </div>
   );
 }

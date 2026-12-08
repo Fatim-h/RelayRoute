@@ -473,7 +473,7 @@ export const Splash = () => {
       <footer className="pixel-frame z-10 border-[#0b0e26] bg-[#171b42]/95 px-3 py-1.5 text-center text-[10px] font-bold text-indigo-100">
         {route?.status === 'cracked'
           ? '★ AITA verdict cracked! Jump in to view results & leaderboard.'
-          : '2m runner cooldown • Rally crew for faster legs • Resets 00:00 UTC'}
+          : '3m - 30s runner cooldown • Rally crew for faster legs • Resets 00:00 UTC'}
         <br />
         <span className="text-[#ffd166]">
           Audio: “Train station ambience – people &amp; train arriving” by Tomas

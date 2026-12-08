@@ -2,8 +2,8 @@ import type { AitaVerdictOption, MiniGameId, ThemeId } from '../../shared/api';
 
 export const TOTAL_STATIONS = 5;
 export const STATION_POINTS = 5;
-export const RELAY_COOLDOWN_MS = 5 * 60 * 1000;
-export const RELAY_COOLDOWN_SECONDS = 300;
+export const RELAY_COOLDOWN_MS = 30 * 1000;
+export const RELAY_COOLDOWN_SECONDS = 30;
 
 export interface RankTierInfo {
   title: string;
@@ -20,7 +20,7 @@ export const RANK_TIERS: RankTierInfo[] = [
     minPoints: 2500,
     stationPointBonus: 10,
     maxMetaGuesses: 8,
-    cooldownSeconds: 90,
+    cooldownSeconds: 3,
     complexityBonus: 2.0,
   },
   {
@@ -28,7 +28,7 @@ export const RANK_TIERS: RankTierInfo[] = [
     minPoints: 1200,
     stationPointBonus: 7,
     maxMetaGuesses: 7,
-    cooldownSeconds: 120,
+    cooldownSeconds: 6,
     complexityBonus: 1.5,
   },
   {
@@ -36,7 +36,7 @@ export const RANK_TIERS: RankTierInfo[] = [
     minPoints: 650,
     stationPointBonus: 5,
     maxMetaGuesses: 7,
-    cooldownSeconds: 150,
+    cooldownSeconds: 10,
     complexityBonus: 1.5,
   },
   {
@@ -44,7 +44,7 @@ export const RANK_TIERS: RankTierInfo[] = [
     minPoints: 350,
     stationPointBonus: 4,
     maxMetaGuesses: 6,
-    cooldownSeconds: 180,
+    cooldownSeconds: 14,
     complexityBonus: 1.0,
   },
   {
@@ -52,7 +52,7 @@ export const RANK_TIERS: RankTierInfo[] = [
     minPoints: 175,
     stationPointBonus: 3,
     maxMetaGuesses: 6,
-    cooldownSeconds: 210,
+    cooldownSeconds: 18,
     complexityBonus: 1.0,
   },
   {
@@ -60,7 +60,7 @@ export const RANK_TIERS: RankTierInfo[] = [
     minPoints: 75,
     stationPointBonus: 2,
     maxMetaGuesses: 5,
-    cooldownSeconds: 240,
+    cooldownSeconds: 22,
     complexityBonus: 0.5,
   },
   {
@@ -68,7 +68,7 @@ export const RANK_TIERS: RankTierInfo[] = [
     minPoints: 25,
     stationPointBonus: 1,
     maxMetaGuesses: 5,
-    cooldownSeconds: 270,
+    cooldownSeconds: 26,
     complexityBonus: 0.5,
   },
   {
@@ -76,7 +76,7 @@ export const RANK_TIERS: RankTierInfo[] = [
     minPoints: 0,
     stationPointBonus: 0,
     maxMetaGuesses: 5,
-    cooldownSeconds: 300,
+    cooldownSeconds: 30,
     complexityBonus: 0,
   },
 ];

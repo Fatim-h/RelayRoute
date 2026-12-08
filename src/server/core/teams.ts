@@ -12,6 +12,14 @@ const ACTIVE_LEG_TTL_SECONDS = 120;
 export const BATON_FALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
 const PUBLIC_TEAMS_KEY = 'teams:public';
 
+function resolveTeamRouteScope(teamId: string): string {
+  return `team:${teamId}`;
+}
+
+function resolveSoloRouteScope(username: string): string {
+  return `solo:${username}`;
+}
+
 function teamMetaKey(teamId: string) {
   return `team:${teamId}`;
 }
@@ -50,13 +58,20 @@ function userTeamLegKey(date: string, username: string) {
 
 export async function resetUserLegProgressOnLeave(
   username: string,
-  now = new Date()
+  now = new Date(),
+  previousTeamId?: string | null
 ): Promise<void> {
   const dateStr = getUtcDateString(now);
-  await Promise.all([
+  const soloScope = resolveSoloRouteScope(username);
+  const ops: Promise<unknown>[] = [
     redis.del(userTeamLegKey(dateStr, username)),
-    redis.zRem(`route:${dateStr}:players`, [username]),
-  ]);
+    redis.zRem(`route:${dateStr}:${soloScope}:players`, [username]),
+  ];
+  if (previousTeamId) {
+    const prevScope = resolveTeamRouteScope(previousTeamId);
+    ops.push(redis.zRem(`route:${dateStr}:${prevScope}:players`, [username]));
+  }
+  await Promise.all(ops);
 }
 
 export async function syncUserAcrossTeamLeg(
@@ -126,7 +141,8 @@ export async function getTeamFrontier(
   const parsed = Number(raw || '0');
   if (parsed >= 1) return parsed;
 
-  const routeHash = await redis.hGetAll(`route:${dateStr}`);
+  const scope = resolveTeamRouteScope(teamId);
+  const routeHash = await redis.hGetAll(`route:${dateStr}:${scope}`);
   const fallback = Math.max(1, Number(routeHash.frontier || '1'));
   await redis.set(teamFrontierKey(dateStr, teamId), String(fallback));
   return fallback;
@@ -346,7 +362,7 @@ export async function getTeamForUser(
   if (!meta.id && !meta.name) {
     await redis.del(userTeamKey(username));
     await redis.zRem(PUBLIC_TEAMS_KEY, [teamId]);
-    await resetUserLegProgressOnLeave(username, now);
+    await resetUserLegProgressOnLeave(username, now, teamId);
     return null;
   }
 
@@ -359,11 +375,14 @@ export async function getTeamForUser(
       getStoredTeamOrder(teamId),
     ]);
 
+  const teamScope = resolveTeamRouteScope(teamId);
   const members = await Promise.all(
     memberEntries.map(async (entry) => {
       const ranLegToday =
-        typeof (await redis.zScore(`route:${dateStr}:players`, entry.member)) ===
-        'number';
+        typeof (await redis.zScore(
+          `route:${dateStr}:${teamScope}:players`,
+          entry.member
+        )) === 'number';
       const userHash = await redis.hGetAll(`user:${entry.member}`);
       return {
         username: entry.member,
@@ -481,7 +500,7 @@ export async function leaveTeamForUser(
   const dateStr = getUtcDateString(now);
   const teamId = await redis.get(userTeamKey(username));
   if (!teamId) {
-    await resetUserLegProgressOnLeave(username, now);
+    await resetUserLegProgressOnLeave(username, now, null);
     return {
       team: null,
       message: 'You are not in a team. Leg progress reset.',
@@ -491,7 +510,7 @@ export async function leaveTeamForUser(
   await releaseTeamLegLock(username, now);
   await redis.zRem(teamMembersKey(teamId), [username]);
   await redis.del(userTeamKey(username));
-  await resetUserLegProgressOnLeave(username, now);
+  await resetUserLegProgressOnLeave(username, now, teamId);
 
   const remaining = await redis.zCard(teamMembersKey(teamId));
   if (remaining === 0) {

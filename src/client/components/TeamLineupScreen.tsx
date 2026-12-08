@@ -6,6 +6,7 @@ import type {
   TeamMember,
 } from '../../shared/api';
 import { useAppTheme } from '../game';
+import { withGuestHeaders } from '../guestIdentityHelper';
 
 interface CrewSlotTheme {
   accent: string;
@@ -220,7 +221,9 @@ export function TeamLineupScreen({
 
   const fetchLatestTeam = useCallback(async () => {
     try {
-      const res = await fetch('/api/team');
+      const res = await fetch('/api/team', {
+        headers: withGuestHeaders(),
+      });
       if (!res.ok) return;
       const data = await res.json();
       setTeam((data.team as TeamInfo | null) ?? null);
@@ -231,7 +234,9 @@ export function TeamLineupScreen({
 
   const fetchPublicTeams = useCallback(async () => {
     try {
-      const res = await fetch('/api/teams/public');
+      const res = await fetch('/api/teams/public', {
+        headers: withGuestHeaders(),
+      });
       if (!res.ok) return;
       const data = await res.json();
       setPublicTeams(
@@ -297,7 +302,7 @@ export function TeamLineupScreen({
     try {
       const res = await fetch('/api/team/order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: withGuestHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ order: draftOrder }),
       });
       const data = await res.json().catch(() => ({}));
@@ -348,7 +353,7 @@ export function TeamLineupScreen({
       try {
         const res = await fetch('/api/team/create', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: withGuestHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             name: teamNameInput.trim() || `${route.me.username}'s Crew`,
             isPublic: createIsPublic,
@@ -396,7 +401,7 @@ export function TeamLineupScreen({
       try {
         const res = await fetch('/api/team/join', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: withGuestHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ teamId: trimmed }),
         });
         const data = await res.json();
@@ -439,7 +444,7 @@ export function TeamLineupScreen({
     try {
       const res = await fetch('/api/team/visibility', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: withGuestHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ isPublic: nextPublic }),
       });
       const data = await res.json();
@@ -471,6 +476,7 @@ export function TeamLineupScreen({
     try {
       const res = await fetch('/api/team/leave', {
         method: 'POST',
+        headers: withGuestHeaders(),
       });
       const data = await res.json();
       if (!res.ok || data.status === 'error') {
